@@ -252,3 +252,81 @@ func TestRunner_EnforcesConcurrency(t *testing.T) {
 	}
 	g.Expect(maxActive.Load()).To(Equal(int32(1)))
 }
+
+// Queuing longer than the execution budget must neither expire the unit nor
+// appear in its reported execution time.
+func TestRunner_QueueDoesNotConsumeTimeoutOrDuration(t *testing.T) {
+	g := NewWithT(t)
+	runner, err := NewRunner(hookConfigs(1), 100*time.Millisecond, buildSteps(stepFunc(
+		func(ctx context.Context, _ Input) (Outcome, error) {
+			deadline, ok := ctx.Deadline()
+			if !ok || time.Until(deadline) < 50*time.Millisecond {
+				return Outcome{}, errors.New("execution budget consumed by queue")
+			}
+			return Outcome{Verdict: apiv1.StepVerdictAllow}, nil
+		},
+	)))
+	g.Expect(err).ToNot(HaveOccurred())
+	slot := runner.steps[0].semaphore
+	slot <- struct{}{}
+	done := make(chan struct{})
+	var result Result
+	go func() { result, err = runner.Run(context.Background(), Input{}); close(done) }()
+	select {
+	case <-done:
+		t.Fatal("queued hook expired before obtaining a slot")
+	case <-time.After(250 * time.Millisecond):
+	}
+	<-slot
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("hook did not finish")
+	}
+	g.Expect(err).ToNot(HaveOccurred())
+	duration, err := time.ParseDuration(result.Steps[0].Duration)
+	g.Expect(err).ToNot(HaveOccurred())
+	g.Expect(duration).To(BeNumerically("<", 100*time.Millisecond))
+}
+
+func TestRunner_QueuedUnitHonorsParentCancellation(t *testing.T) {
+	g := NewWithT(t)
+	runner, err := NewRunner(hookConfigs(1), time.Second, buildSteps(stepFunc(
+		func(context.Context, Input) (Outcome, error) { t.Error("queued unit executed"); return Outcome{}, nil },
+	)))
+	g.Expect(err).ToNot(HaveOccurred())
+	runner.steps[0].semaphore <- struct{}{}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err = runner.Run(ctx, Input{})
+	g.Expect(err).To(HaveOccurred())
+}
+
+func TestRunner_ExecutionStillTimesOut(t *testing.T) {
+	g := NewWithT(t)
+	runner, err := NewRunner(hookConfigs(1), 20*time.Millisecond, buildSteps(stepFunc(
+		func(ctx context.Context, _ Input) (Outcome, error) { <-ctx.Done(); return Outcome{}, ctx.Err() },
+	)))
+	g.Expect(err).ToNot(HaveOccurred())
+	_, err = runner.Run(context.Background(), Input{})
+	g.Expect(errors.Is(err, context.DeadlineExceeded)).To(BeTrue())
+}
+
+func TestActiveClock_OverlappingUnitsCountOnce(t *testing.T) {
+	var clock activeClock
+	clock.begin()
+	clock.begin()
+	time.Sleep(20 * time.Millisecond)
+	clock.end()
+	clock.end()
+	if clock.elapsed < 20*time.Millisecond || clock.active != 0 {
+		t.Fatalf("invalid elapsed time %s or active count %d", clock.elapsed, clock.active)
+	}
+	before := clock.elapsed
+	time.Sleep(20 * time.Millisecond)
+	clock.begin()
+	clock.end()
+	if clock.elapsed-before >= 20*time.Millisecond {
+		t.Fatal("idle time counted as execution")
+	}
+}

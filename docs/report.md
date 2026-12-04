@@ -174,7 +174,7 @@ recorded the same way and the tag is copied. A too-new cosign signature is a
 | `reason`   | Provider explanation for a deny or skip.                           |
 | `error`    | Infrastructure error after retries.                                |
 | `attempts` | Number of attempts made, summed over the step's units.             |
-| `duration` | Total step time, including retries, as a Go duration string.       |
+| `duration` | Elapsed execution time across units, excluding queue waits and retry backoff; overlapping execution counts once.       |
 | `cosign`   | Verified signature metadata for a passing cosign step, when set.   |
 | `units[]`  | Per-unit results, present only when the step has named units.      |
 
@@ -192,7 +192,7 @@ error, otherwise a skipped unit skips it. Each unit row has:
 | `reason`   | Explanation for a deny or skip.                                      |
 | `error`    | Infrastructure error after the unit's retries.                       |
 | `attempts` | Number of attempts made for this unit.                               |
-| `duration` | Unit time, including retries and waiting for a free slot.            |
+| `duration` | Unit execution time across retries, excluding queue waits and retry backoff.            |
 | `wizcli`   | Scan result of a `wizcli` unit (below).                              |
 | `cosign`   | Verified signature metadata of a passing `cosign` unit (see [Verification fields](#verification-fields)). |
 

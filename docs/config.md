@@ -386,8 +386,10 @@ platform checks, the step is one unnamed unit and its result has no `units`.
 
 Common step controls are optional:
 
-- `.timeout` is the total step budget for a tag, including retries; it defaults
-  to `--timeout`.
+- `.timeout` is the execution budget per work unit, shared across retries; it
+  defaults to `--timeout`. Waiting for a concurrency slot and retry backoff do
+  not consume this budget. Parent cancellation and deadlines still apply.
+  For `wizcli`, execution includes image download, tar preparation, and scanning.
 - `.concurrency` caps the number of work units running this step at once; it
   defaults to `1`. A work unit is one verification or scan task: one tag for
   `cosign`, one tag and platform for `wizcli`. The units of one tag can run in

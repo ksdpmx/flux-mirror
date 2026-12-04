@@ -194,7 +194,7 @@
                             "type": "object"
                           },
                           "duration": {
-                            "description": "Duration is the total step time, including retries.",
+                            "description": "Duration measures execution intervals across units, counting overlaps once\nand excluding concurrency queue waits and retry backoff.",
                             "type": "string"
                           },
                           "error": {
@@ -270,7 +270,7 @@
                                   "type": "object"
                                 },
                                 "duration": {
-                                  "description": "Duration is the total unit time, including retries and waiting for a\nfree slot.",
+                                  "description": "Duration is unit execution time across retries, excluding concurrency\nqueue waits and retry backoff.",
                                   "type": "string"
                                 },
                                 "error": {

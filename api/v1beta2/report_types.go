@@ -202,7 +202,8 @@ type StepResult struct {
 	// +kubebuilder:validation:Minimum=0
 	Attempts int `json:"attempts"`
 
-	// Duration is the total step time, including retries.
+	// Duration measures execution intervals across units, counting overlaps once
+	// and excluding concurrency queue waits and retry backoff.
 	Duration string `json:"duration"`
 
 	// Continued is true when the step denied the tag or errored, but its
@@ -242,8 +243,8 @@ type UnitResult struct {
 	// +kubebuilder:validation:Minimum=0
 	Attempts int `json:"attempts"`
 
-	// Duration is the total unit time, including retries and waiting for a
-	// free slot.
+	// Duration is unit execution time across retries, excluding concurrency
+	// queue waits and retry backoff.
 	Duration string `json:"duration"`
 
 	// Wizcli carries the scan result when the provider is wizcli.

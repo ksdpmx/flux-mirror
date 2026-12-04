@@ -272,10 +272,36 @@ type unitRun struct {
 	duration time.Duration
 }
 
+// activeClock measures the union of execution intervals, excluding queue waits.
+type activeClock struct {
+	mu      sync.Mutex
+	active  int
+	start   time.Time
+	elapsed time.Duration
+}
+
+func (c *activeClock) begin() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.active == 0 {
+		c.start = time.Now()
+	}
+	c.active++
+}
+
+func (c *activeClock) end() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.active--
+	if c.active == 0 {
+		c.elapsed += time.Since(c.start)
+	}
+}
+
 func (s *stepRunner) run(parent context.Context, input Input, log *slog.Logger) (Outcome, apiv1.StepResult, error) {
 	start := time.Now()
-	ctx, cancel := context.WithTimeout(parent, s.timeout)
-	defer cancel()
+	ctx := parent
+	var clock activeClock
 	log = log.With("step", s.config.Name, "provider", s.config.Provider)
 
 	stepResult := apiv1.StepResult{
@@ -304,7 +330,7 @@ func (s *stepRunner) run(parent context.Context, input Input, log *slog.Logger) 
 			if named {
 				unitLog = log.With("unit", unitLabel(units, i))
 			}
-			runs[i] = s.runUnit(ctx, units[i], unitLog, named)
+			runs[i] = s.runUnit(ctx, units[i], unitLog, named, &clock)
 		}()
 	}
 	wg.Wait()
@@ -315,9 +341,9 @@ func (s *stepRunner) run(parent context.Context, input Input, log *slog.Logger) 
 	if named {
 		stepResult.Units = unitResults(units, runs)
 	}
-	stepResult.Duration = time.Since(start).String()
+	stepResult.Duration = clock.elapsed.String()
 	outcome, err := aggregate(units, runs)
-	elapsed := time.Since(start).Round(time.Millisecond)
+	elapsed := clock.elapsed.Round(time.Millisecond)
 	if err != nil {
 		log.Warn("hook step failed", "error", err, "elapsed", elapsed)
 	} else {
@@ -330,19 +356,18 @@ func (s *stepRunner) run(parent context.Context, input Input, log *slog.Logger) 
 // concurrency slot again, so a unit waiting to retry does not hold one. The
 // logger already carries the unit name; named units get their own start and
 // finish lines because their work is slow and independent.
-func (s *stepRunner) runUnit(ctx context.Context, unit Unit, log *slog.Logger, named bool) unitRun {
-	start := time.Now()
+func (s *stepRunner) runUnit(ctx context.Context, unit Unit, log *slog.Logger, named bool, clock *activeClock) unitRun {
 	var run unitRun
 	var lastErr error
 attempts:
 	for attempt := 0; attempt <= s.retries; attempt++ {
-		outcome, ran, err := s.attempt(ctx, unit, log, named, attempt+1)
+		outcome, ran, elapsed, err := s.attempt(ctx, unit, log, named, attempt+1, s.timeout-run.duration, clock)
+		run.duration += elapsed
 		if ran {
 			run.attempts++
 		}
 		if err == nil {
 			run.outcome = outcome
-			run.duration = time.Since(start)
 			logUnitFinished(log, named, run)
 			return run
 		}
@@ -363,33 +388,43 @@ attempts:
 		}
 	}
 	run.err = lastErr
-	run.duration = time.Since(start)
 	logUnitFinished(log, named, run)
 	return run
 }
 
-func (s *stepRunner) attempt(ctx context.Context, unit Unit, log *slog.Logger, named bool, number int) (Outcome, bool, error) {
+func (s *stepRunner) attempt(ctx context.Context, unit Unit, log *slog.Logger, named bool, number int, budget time.Duration, clock *activeClock) (out Outcome, ran bool, elapsed time.Duration, err error) {
 	select {
 	case s.semaphore <- struct{}{}:
 	case <-ctx.Done():
-		return Outcome{}, false, ctx.Err()
+		return Outcome{}, false, 0, ctx.Err()
 	}
 	defer func() { <-s.semaphore }()
+	if err := ctx.Err(); err != nil {
+		return Outcome{}, false, 0, err
+	}
+	if budget <= 0 {
+		return Outcome{}, false, 0, context.DeadlineExceeded
+	}
+	ctx, cancel := context.WithTimeout(ctx, budget)
+	defer cancel()
+	clock.begin()
+	start := time.Now()
+	defer func() { elapsed = time.Since(start); clock.end() }()
 
 	if named {
 		log.Info("hook unit started", "attempt", number)
 	}
 	outcome, err := unit.Run(ctx)
 	if err != nil {
-		return Outcome{}, true, err
+		return Outcome{}, true, 0, err
 	}
 	if !validVerdict(outcome.Verdict) {
-		return Outcome{}, true, Permanent(fmt.Errorf("invalid verdict %q", outcome.Verdict))
+		return Outcome{}, true, 0, Permanent(fmt.Errorf("invalid verdict %q", outcome.Verdict))
 	}
 	if outcome.Verdict == apiv1.StepVerdictSkip && strings.TrimSpace(outcome.Reason) == "" {
-		return Outcome{}, true, Permanent(errors.New("skip verdict requires a reason"))
+		return Outcome{}, true, 0, Permanent(errors.New("skip verdict requires a reason"))
 	}
-	return outcome, true, nil
+	return outcome, true, 0, nil
 }
 
 // logUnitFinished logs the result of a named unit. Only fields that identify

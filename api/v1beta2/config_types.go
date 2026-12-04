@@ -665,7 +665,8 @@ type HookStep struct {
 	// +kubebuilder:validation:Enum=cosign;wizcli;helm
 	Provider string `json:"provider"`
 
-	// Timeout is the total time allowed for this step, including retries.
+	// Timeout is the execution budget per unit across retries, excluding
+	// concurrency queue waits and retry backoff.
 	// Defaults to the sync --timeout.
 	// +optional
 	Timeout *metav1.Duration `json:"timeout,omitempty"`
