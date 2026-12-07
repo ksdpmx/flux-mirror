@@ -75,6 +75,81 @@ func TestRunner_UnitDenyWinsOverError(t *testing.T) {
 	g.Expect(result.Steps[0].Units[2].Error).To(Equal("boom"))
 }
 
+func TestRunner_MixedUnitResultsRespectIndependentPolicies(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		onDeny     string
+		onError    string
+		skip       bool
+		want       apiv1.StepVerdict
+		wantStatus apiv1.Status
+		continued  bool
+	}{
+		{
+			name:   "warn on denial still fails on error",
+			onDeny: apiv1.HookActionWarn, onError: apiv1.HookActionBlock,
+			want: apiv1.StepVerdictError,
+		},
+		{
+			name:   "warn on error still blocks on denial",
+			onDeny: apiv1.HookActionBlock, onError: apiv1.HookActionWarn,
+			want: apiv1.StepVerdictDeny, wantStatus: apiv1.StatusBlocked,
+		},
+		{
+			name:   "both warnings continue",
+			onDeny: apiv1.HookActionWarn, onError: apiv1.HookActionWarn,
+			want: apiv1.StepVerdictDeny, continued: true,
+		},
+		{
+			name:   "warnings do not override skip",
+			onDeny: apiv1.HookActionWarn, onError: apiv1.HookActionWarn,
+			skip: true, want: apiv1.StepVerdictSkip, wantStatus: apiv1.StatusSkipped,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := NewWithT(t)
+			step := unitsStep{
+				verdictUnit("linux/arm64", Outcome{Verdict: apiv1.StepVerdictDeny, Reason: "policy failure"}, nil),
+				verdictUnit("linux/amd64", Outcome{}, context.DeadlineExceeded),
+			}
+			wantUnits := []apiv1.StepVerdict{apiv1.StepVerdictDeny, apiv1.StepVerdictError}
+			if tc.skip {
+				step = append(step, verdictUnit("linux/s390x", Outcome{
+					Verdict: apiv1.StepVerdictSkip, Reason: apiv1.ReasonSignatureTooNew,
+				}, nil))
+				wantUnits = append(wantUnits, apiv1.StepVerdictSkip)
+			}
+			config := hookConfigs(2)
+			config.Pre[0].OnDeny = tc.onDeny
+			config.Pre[0].OnError = tc.onError
+			next := StepFunc(func(context.Context, Input) (Outcome, error) { return allowOutcome(), nil })
+			runner, err := NewRunner(config, time.Minute, buildSteps(step, next))
+			g.Expect(err).NotTo(HaveOccurred())
+
+			result, err := runner.Run(context.Background(), Input{})
+			if tc.want == apiv1.StepVerdictError {
+				g.Expect(errors.Is(err, context.DeadlineExceeded)).To(BeTrue())
+			} else {
+				g.Expect(err).NotTo(HaveOccurred())
+			}
+			if tc.wantStatus != "" {
+				g.Expect(result.Terminal).NotTo(BeNil())
+				g.Expect(result.Terminal.Status).To(Equal(tc.wantStatus))
+			} else {
+				g.Expect(result.Terminal).To(BeNil())
+			}
+			if tc.continued {
+				g.Expect(result.Steps).To(HaveLen(2))
+			} else {
+				g.Expect(result.Steps).To(HaveLen(1))
+			}
+			g.Expect(result.Steps[0].Continued).To(Equal(tc.continued))
+			g.Expect(result.Steps[0].Verdict).To(Equal(tc.want))
+			g.Expect(unitVerdicts(result)).To(Equal(wantUnits))
+		})
+	}
+}
+
 func TestRunner_UnitErrorWithoutDenyFailsTheStep(t *testing.T) {
 	g := NewWithT(t)
 	step := unitsStep{

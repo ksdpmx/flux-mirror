@@ -727,6 +727,50 @@ func TestMirror_IncludeReferrers(t *testing.T) {
 	}
 }
 
+func TestMirror_HookSkipBackfillsReferrers(t *testing.T) {
+	g := NewWithT(t)
+	ctx := context.Background()
+	src, dst := repo("hook-ref-src"), repo("hook-ref-dst")
+	const tag = "1.0.0"
+	digest := testregistry.PushImage(t, src+":"+tag)
+	hash, err := v1.NewHash(digest)
+	g.Expect(err).NotTo(HaveOccurred())
+	sbom := testregistry.PushReferrer(t, src, v1.Descriptor{
+		Digest: hash, MediaType: types.OCIManifestSchema1,
+	}, "application/spdx+json")
+	client := oci.NewClient(oci.Insecure())
+	g.Expect(client.CopyTag(ctx, src+":"+tag, dst+":"+tag, 1)).To(Succeed())
+	entry := testHookEntry(src, dst)
+	entry.IncludeReferrers = true
+	var calls atomic.Int32
+	builders := map[string]hooks.Builder{
+		apiv1.HookProviderCosign: func(apiv1.HookStep) (hooks.Step, error) {
+			return testHookStep(func(context.Context, hooks.Input) (hooks.Outcome, error) {
+				calls.Add(1)
+				return hooks.Outcome{Verdict: apiv1.StepVerdictDeny}, nil
+			}), nil
+		},
+	}
+	run := func(dryRun bool) apiv1.Status {
+		result, err := newRunner().Run(ctx, []sync.EntryMirror{
+			New(client, entry, Options{DryRun: dryRun, HookBuilders: builders}),
+		})
+		g.Expect(err).NotTo(HaveOccurred())
+		skipped := tagsWithStatus(result.Entries[0], apiv1.StatusSkipped)
+		g.Expect(skipped).To(HaveLen(1))
+		g.Expect(skipped[0].Reason).To(Equal(apiv1.ReasonUpToDate))
+		g.Expect(skipped[0].Steps).To(HaveLen(1))
+		g.Expect(skipped[0].Steps[0].Verdict).To(Equal(apiv1.StepVerdictSkip))
+		g.Expect(skipped[0].Referrers).To(HaveLen(1))
+		g.Expect(skipped[0].Referrers[0].Digest).To(Equal(sbom.String()))
+		return skipped[0].Referrers[0].Status
+	}
+	g.Expect(run(true)).To(Equal(apiv1.StatusWouldCopy))
+	g.Expect(run(false)).To(Equal(apiv1.StatusCopied))
+	g.Expect(run(false)).To(Equal(apiv1.StatusSkipped))
+	g.Expect(calls.Load()).To(BeZero())
+}
+
 func TestMirror_DryRun(t *testing.T) {
 	g := NewWithT(t)
 	src := repo("dry-src")

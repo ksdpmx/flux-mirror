@@ -9,9 +9,7 @@ import (
 	"sort"
 
 	apiv1 "github.com/fluxcd/flux-mirror/api/v1beta2"
-	"github.com/fluxcd/flux-mirror/internal/oci"
 	"github.com/fluxcd/flux-mirror/internal/retag"
-	"github.com/fluxcd/flux-mirror/internal/sync"
 )
 
 type retagPlan struct {
@@ -119,28 +117,4 @@ func (m *mirror) assignRetags(p *retagPlan, jobs []*tagJob) ([]string, error) {
 		job.dst = m.entry.Destination + ":" + tag
 	}
 	return tags, nil
-}
-
-// runReusedTag syncs referrers for a subject already present in the destination.
-func (m *mirror) runReusedTag(ctx context.Context, job *tagJob) (sync.JobResult, error) {
-	result := sync.JobResult{Digest: job.srcDigest}
-	cmp, err := m.client.CompareWithKnownSrc(ctx, job.srcDigest, job.dst)
-	if err != nil {
-		return result, fmt.Errorf("recheck reused destination tag %s: %w", job.dst, err)
-	}
-	if cmp.State != oci.StateEqual {
-		return result, fmt.Errorf("reused destination tag %s changed since planning (expected %s, found %q, state %s)",
-			job.dst, job.srcDigest, cmp.DstDigest, cmp.State)
-	}
-	result.Status = apiv1.StatusSkipped
-	result.Reason = apiv1.ReasonUpToDate
-	if m.hooks != nil {
-		result.Steps = m.hooks.SkippedSteps(apiv1.ReasonUpToDate)
-	}
-	if len(job.refs) == 0 {
-		return result, nil
-	}
-	refs, err := m.mirrorReferrers(ctx, job.refs, job.overwrite)
-	result.Referrers = refs
-	return result, err
 }

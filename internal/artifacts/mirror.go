@@ -78,6 +78,9 @@ func (m *mirror) gateTag(ctx context.Context, j *tagJob) (sync.GateResult, error
 
 	switch {
 	case cmp.State == oci.StateEqual:
+		if len(j.refs) > 0 {
+			return sync.GateResult{Digest: cmp.SrcDigest}, nil
+		}
 		return m.upToDateGate(cmp.SrcDigest), nil
 	case cmp.State == oci.StateDrifted && !j.overwrite:
 		return terminalGate(apiv1.StatusDrifted, "", cmp.SrcDigest), nil
@@ -417,7 +420,7 @@ func (m *mirror) Plan(ctx context.Context) (sync.Plan, error) {
 		gate := m.gateJob(job, toHelmRepo)
 		if job.reusedTag != "" {
 			gate = nil
-			run = func(jctx context.Context) (sync.JobResult, error) { return m.runReusedTag(jctx, job) }
+			run = func(jctx context.Context) (sync.JobResult, error) { return m.runExistingTag(jctx, job) }
 		} else if toHelmRepo {
 			run = func(jctx context.Context) (sync.JobResult, error) { return m.runChartTag(jctx, job) }
 		}
@@ -491,6 +494,10 @@ func (m *mirror) gateJob(job *tagJob, toHelmRepo bool) func(context.Context) (sy
 // runTag executes one tag's mirror flow. Idempotent — safe to retry under
 // the runner's per-tag budget.
 func (m *mirror) runTag(ctx context.Context, j *tagJob) (sync.JobResult, error) {
+	if j.compare != nil && j.compare.State == oci.StateEqual {
+		// The gate skipped the hooks. Keep this job referrer-only across retries.
+		return m.runExistingTag(ctx, j)
+	}
 	start := time.Now()
 	m.opts.Logger.Info("mirroring tag", "src", j.src, "dst", j.dst)
 
@@ -530,6 +537,29 @@ func (m *mirror) runTag(ctx context.Context, j *tagJob) (sync.JobResult, error) 
 		"status", string(st),
 		"elapsed", time.Since(start).Round(time.Millisecond))
 	return sync.JobResult{Status: st, Digest: cmp.SrcDigest, Reason: reason, Referrers: refResults}, nil
+}
+
+// runExistingTag syncs referrers without writing the subject tag.
+func (m *mirror) runExistingTag(ctx context.Context, job *tagJob) (sync.JobResult, error) {
+	result := sync.JobResult{Digest: job.srcDigest}
+	cmp, err := m.client.CompareWithKnownSrc(ctx, job.srcDigest, job.dst)
+	if err != nil {
+		return result, fmt.Errorf("recheck existing destination tag %s: %w", job.dst, err)
+	}
+	if cmp.State != oci.StateEqual {
+		return result, fmt.Errorf("existing destination tag %s changed since comparison (expected %s, found %q, state %s)",
+			job.dst, job.srcDigest, cmp.DstDigest, cmp.State)
+	}
+	result.Status = apiv1.StatusSkipped
+	result.Reason = apiv1.ReasonUpToDate
+	if m.hooks != nil {
+		result.Steps = m.hooks.SkippedSteps(apiv1.ReasonUpToDate)
+	}
+	if len(job.refs) == 0 {
+		return result, nil
+	}
+	result.Referrers, err = m.mirrorReferrers(ctx, job.refs, job.overwrite)
+	return result, err
 }
 
 // compareTag does Compare or CompareWithKnownSrc depending on whether we

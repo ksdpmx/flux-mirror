@@ -342,7 +342,7 @@ func (s *stepRunner) run(parent context.Context, input Input, log *slog.Logger) 
 		stepResult.Units = unitResults(units, runs)
 	}
 	stepResult.Duration = clock.elapsed.String()
-	outcome, err := aggregate(units, runs)
+	outcome, err := s.aggregate(units, runs)
 	elapsed := clock.elapsed.Round(time.Millisecond)
 	if err != nil {
 		log.Warn("hook step failed", "error", err, "elapsed", elapsed)
@@ -493,9 +493,9 @@ func unitResults(units []Unit, runs []unitRun) []apiv1.UnitResult {
 	return results
 }
 
-// aggregate combines the units of one step: a deny wins, then an error, then a
-// skip; the step allows only when every unit allows.
-func aggregate(units []Unit, runs []unitRun) (Outcome, error) {
+// aggregate prioritizes outcomes that stop the tag over warnings. The unit
+// results retain every verdict and error, regardless of the step outcome.
+func (s *stepRunner) aggregate(units []Unit, runs []unitRun) (Outcome, error) {
 	if len(units) == 1 && units[0].Name == "" {
 		if runs[0].err != nil {
 			return Outcome{}, runs[0].err
@@ -516,13 +516,18 @@ func aggregate(units []Unit, runs []unitRun) (Outcome, error) {
 			skipReason = run.outcome.Reason
 		}
 	}
+	denial := Outcome{Verdict: apiv1.StepVerdictDeny, Reason: strings.Join(denied, "; ")}
 	switch {
-	case len(denied) > 0:
-		return Outcome{Verdict: apiv1.StepVerdictDeny, Reason: strings.Join(denied, "; ")}, nil
-	case len(errs) > 0:
+	case len(denied) > 0 && s.onDeny == apiv1.HookActionBlock:
+		return denial, nil
+	case len(errs) > 0 && s.onError == apiv1.HookActionBlock:
 		return Outcome{}, joinErrors(errs)
 	case skipReason != "":
 		return Outcome{Verdict: apiv1.StepVerdictSkip, Reason: skipReason}, nil
+	case len(denied) > 0:
+		return denial, nil
+	case len(errs) > 0:
+		return Outcome{}, joinErrors(errs)
 	default:
 		return Outcome{Verdict: apiv1.StepVerdictAllow}, nil
 	}

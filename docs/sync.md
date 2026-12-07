@@ -246,8 +246,9 @@ then executes the hook chain only for tags that will be copied. For
 `charts[].hooks.pre`, it downloads the chart and compares the destination before
 running hooks. Up-to-date and drifted items, plus all items under `--dry-run`,
 do not run hooks; an up-to-date item still lists its steps as skipped. Hook
-steps have their own timeout, concurrency, and retries; the copy's `--timeout`
-and `--retries` budget applies only after the gate allows it.
+steps have their own timeout, concurrency, and retries. An up-to-date artifact
+with `includeReferrers: true` still checks and copies missing referrers. The
+copy's `--timeout` and `--retries` budget applies only after the gate allows it.
 
 A policy denial produces a `blocked` tag unless the step sets `onDeny: warn`. An
 exhausted infrastructure error fails the tag by default; `onError: warn` records

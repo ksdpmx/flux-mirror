@@ -462,13 +462,13 @@ Common step controls are optional:
   infrastructure error (a timeout, a crashed tool, an unreachable registry). An
   error fails the tag; with `warn` the error is recorded and the tag goes on.
   The two are independent: `onError: warn` does not let a denial through, and
-  `onDeny: warn` does not hide an error. `onDeny: warn` with `onError: warn` is
-  an audit mode that reports and never stops a tag. `skip` is not affected by
-  either.
+  `onDeny: warn` does not hide an error. With both set to `warn`, only a `skip`
+  verdict can stop the tag.
 
-A step with several units combines them: any denied unit denies the tag, else
-any errored unit is an error handled by `.onError`, else any skipped unit
-skips the tag, and only when every unit allows does the step allow.
+A step with several units blocks on a denial with `onDeny: block`, otherwise
+fails on an error with `onError: block`, otherwise skips if any unit skipped.
+Warnings allow the pipeline to continue when none of those conditions apply.
+The report retains the result of each unit.
 
 A policy denial returns a `blocked` tag with `reason` set to the step name,
 unless the step sets `onDeny: warn`. An `allow` verdict continues to the next

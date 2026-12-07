@@ -357,7 +357,7 @@ func TestRetagRechecksReusedTagAtExecution(t *testing.T) {
 	g.Expect(testregistry.PushImage(t, dst+":shared")).NotTo(Equal(digest))
 
 	result, err := plan.Jobs[0].Run(ctx)
-	g.Expect(err).To(MatchError(ContainSubstring("changed since planning")))
+	g.Expect(err).To(MatchError(ContainSubstring("changed since comparison")))
 	g.Expect(result.Digest).To(Equal(digest))
 	g.Expect(result.Status).NotTo(Equal(apiv1.StatusSkipped))
 }
