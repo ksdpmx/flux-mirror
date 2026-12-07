@@ -141,7 +141,7 @@ func newTokenCache(opts pkgcache.TokenFlags) (*pkgcache.TokenCache, error) {
 }
 
 func syncCmdRun(cmd *cobra.Command, args []string) error {
-	epoch := time.Now().Unix()
+	epoch := time.Now()
 	timeout := resolveSyncTimeout(cmd)
 	if err := validateSyncArgs(timeout); err != nil {
 		return err

@@ -12,20 +12,26 @@ import (
 	"strings"
 	"text/template"
 	"text/template/parse"
+	"time"
 )
 
 var validTag = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9._-]{0,127}$`)
 
-const base36EpochWidth = 7
+const defaultBase36EpochWidth = 7
+const maxBase36EpochWidth = 128 // OCI tag length limit
 
 func base36(n int64) string { return strconv.FormatInt(n, 36) }
 
-func base36Pad(epoch int64) (string, error) {
-	encoded := base36(epoch)
-	if len(encoded) > base36EpochWidth {
-		return "", fmt.Errorf("epoch %d exceeds %d base36 digits", epoch, base36EpochWidth)
+func base36Pad(widthOrEpoch int64, explicitEpoch ...int64) (string, error) {
+	width, epoch := int64(defaultBase36EpochWidth), widthOrEpoch
+	if len(explicitEpoch) == 1 {
+		width, epoch = widthOrEpoch, explicitEpoch[0]
 	}
-	return strings.Repeat("0", base36EpochWidth-len(encoded)) + encoded, nil
+	encoded := base36(epoch)
+	if int64(len(encoded)) > width {
+		return "", fmt.Errorf("epoch %d exceeds %d base36 digits", epoch, width)
+	}
+	return strings.Repeat("0", int(width)-len(encoded)) + encoded, nil
 }
 
 // Template is a restricted Go template for destination tags.
@@ -79,8 +85,21 @@ func Parse(text, selectorPattern string) (*Template, error) {
 			}
 			if len(args) == 2 {
 				fn, ok := args[0].(*parse.IdentifierNode)
-				field, fieldOK := args[1].(*parse.FieldNode)
-				if ok && fieldOK && epochFuncs[fn.Ident] != nil && len(field.Ident) == 1 && field.Ident[0] == "Epoch" {
+				field := epochField(args[1])
+				if ok && (fn.Ident == "base36" && field != "" || fn.Ident == "base36pad" && field == "Epoch") {
+					continue
+				}
+				if ok && fn.Ident == "base36pad" && field == "EpochMs" {
+					return nil, fmt.Errorf("base36pad with .EpochMs requires an explicit width, for example {{ base36pad 9 .EpochMs }}")
+				}
+			}
+			if len(args) == 3 {
+				fn, ok := args[0].(*parse.IdentifierNode)
+				if ok && fn.Ident == "base36pad" && epochField(args[2]) != "" {
+					width, ok := args[1].(*parse.NumberNode)
+					if !ok || !width.IsInt || width.Int64 < 1 || width.Int64 > maxBase36EpochWidth {
+						return nil, fmt.Errorf("base36pad width must be an integer between 1 and %d", maxBase36EpochWidth)
+					}
 					continue
 				}
 			}
@@ -92,9 +111,19 @@ func Parse(text, selectorPattern string) (*Template, error) {
 	return out, nil
 }
 
+func epochField(node parse.Node) string {
+	if field, ok := node.(*parse.FieldNode); ok && len(field.Ident) == 1 {
+		switch name := field.Ident[0]; name {
+		case "Epoch", "EpochMs":
+			return name
+		}
+	}
+	return ""
+}
+
 // Render returns the destination tag.
-func (t *Template) Render(tag string, epoch int64) (string, error) {
-	if epoch < 0 {
+func (t *Template) Render(tag string, start time.Time) (string, error) {
+	if start.Unix() < 0 {
 		return "", fmt.Errorf("epoch must be non-negative")
 	}
 	groups := make(map[string]string)
@@ -117,10 +146,11 @@ func (t *Template) Render(tag string, epoch int64) (string, error) {
 		}
 	}
 	data := struct {
-		Tag    string
-		Groups map[string]string
-		Epoch  int64
-	}{Tag: tag, Groups: groups, Epoch: epoch}
+		Tag     string
+		Groups  map[string]string
+		Epoch   int64
+		EpochMs int64
+	}{Tag: tag, Groups: groups, Epoch: start.Unix(), EpochMs: start.UnixMilli()}
 	var result bytes.Buffer
 	if err := t.template.Execute(&result, data); err != nil {
 		return "", fmt.Errorf("render template for %q: %w", tag, err)

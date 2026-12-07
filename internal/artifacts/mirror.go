@@ -42,8 +42,8 @@ type Options struct {
 	// its referrers, which is one or two API calls per tag. Default 1
 	// (sequential).
 	PlanConcurrency int
-	// Epoch is the Unix time shared by retag templates in a sync run.
-	Epoch int64
+	// Epoch is the sync start time shared by retag templates.
+	Epoch time.Time
 	// HookTimeout is the fallback timeout for hook steps with no explicit
 	// timeout. It defaults to five minutes.
 	HookTimeout time.Duration
@@ -192,8 +192,8 @@ func New(client *oci.Client, entry apiv1.ArtifactEntry, opts Options) sync.Entry
 	if opts.GateTimeout <= 0 {
 		opts.GateTimeout = 5 * time.Minute
 	}
-	if opts.Epoch == 0 {
-		opts.Epoch = time.Now().Unix()
+	if opts.Epoch.IsZero() {
+		opts.Epoch = time.Now()
 	}
 	if opts.Verifier == nil {
 		opts.Verifier = oci.NewVerifier(client)

@@ -47,7 +47,7 @@ func TestRetagHistoryAndHooks(t *testing.T) {
 	}
 	run := func(epoch int64, dryRun bool) apiv1.EntryResult {
 		mirror := New(client, entry, Options{
-			Epoch: epoch, DryRun: dryRun, HookBuilders: builders,
+			Epoch: time.Unix(epoch, 0), DryRun: dryRun, HookBuilders: builders,
 			Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		})
 		result, err := newRunner().Run(ctx, []sync.EntryMirror{mirror})
@@ -97,7 +97,7 @@ func TestRetagSkipsExistingUnretaggedDestination(t *testing.T) {
 		Selector:    apiv1.Selector{Tags: []string{"v1.14.7-eks-1-36-latest"}},
 	}
 	run := func() apiv1.EntryResult {
-		result, err := newRunner().Run(ctx, []sync.EntryMirror{New(client, entry, Options{Epoch: 36})})
+		result, err := newRunner().Run(ctx, []sync.EntryMirror{New(client, entry, Options{Epoch: time.Unix(36, 0)})})
 		g.Expect(err).NotTo(HaveOccurred())
 		g.Expect(result.Entries[0].Status).To(Equal(apiv1.EntryCompleted), result.Entries[0].Error)
 		return result.Entries[0]
@@ -122,7 +122,7 @@ func TestRetagCopiesWhenOriginalDestinationDigestDiffers(t *testing.T) {
 		Selector:    apiv1.Selector{Tags: []string{"1.2.3"}},
 		Retag:       &apiv1.RetagConfig{Template: `{{ .Tag }}-{{ base36 .Epoch }}`},
 	}
-	result, err := newRunner().Run(ctx, []sync.EntryMirror{New(client, entry, Options{Epoch: 36})})
+	result, err := newRunner().Run(ctx, []sync.EntryMirror{New(client, entry, Options{Epoch: time.Unix(36, 0)})})
 	g.Expect(err).NotTo(HaveOccurred())
 	g.Expect(result.Entries[0].Status).To(Equal(apiv1.EntryCompleted), result.Entries[0].Error)
 	g.Expect(result.Entries[0].Tags[0].Status).To(Equal(apiv1.StatusCopied))
@@ -151,7 +151,7 @@ func TestRetagSkipsUnrelatedTagWithSameDigest(t *testing.T) {
 			}), nil
 		},
 	}
-	result, err := newRunner().Run(ctx, []sync.EntryMirror{New(client, entry, Options{Epoch: 36, HookBuilders: builders})})
+	result, err := newRunner().Run(ctx, []sync.EntryMirror{New(client, entry, Options{Epoch: time.Unix(36, 0), HookBuilders: builders})})
 	g.Expect(err).NotTo(HaveOccurred())
 	g.Expect(result.Entries[0].Status).To(Equal(apiv1.EntryCompleted), result.Entries[0].Error)
 	g.Expect(result.Entries[0].Tags[0].Status).To(Equal(apiv1.StatusSkipped))
@@ -181,7 +181,7 @@ func TestRetagBackfillsReferrersForExistingDigest(t *testing.T) {
 		IncludeReferrers: true,
 	}
 	run := func(dryRun bool) apiv1.ReferrerResult {
-		result, err := newRunner().Run(ctx, []sync.EntryMirror{New(client, entry, Options{Epoch: 36, DryRun: dryRun})})
+		result, err := newRunner().Run(ctx, []sync.EntryMirror{New(client, entry, Options{Epoch: time.Unix(36, 0), DryRun: dryRun})})
 		g.Expect(err).NotTo(HaveOccurred())
 		g.Expect(result.HasFailures()).To(BeFalse(), result.Entries)
 		g.Expect(result.Entries[0].Tags).To(HaveLen(1))
@@ -218,7 +218,7 @@ func TestRetagCopiesSelectedTagsWithSameDigestWhenDestinationEmpty(t *testing.T)
 		Selector:    apiv1.Selector{Tags: []string{"1.2.3", "v1.2.3"}},
 		Retag:       &apiv1.RetagConfig{Template: `{{ .Tag }}-{{ base36 .Epoch }}`},
 	}
-	result, err := newRunner().Run(ctx, []sync.EntryMirror{New(client, entry, Options{Epoch: 36})})
+	result, err := newRunner().Run(ctx, []sync.EntryMirror{New(client, entry, Options{Epoch: time.Unix(36, 0)})})
 	g.Expect(err).NotTo(HaveOccurred())
 	g.Expect(result.Entries[0].Status).To(Equal(apiv1.EntryCompleted), result.Entries[0].Error)
 	g.Expect(tagsWithStatus(result.Entries[0], apiv1.StatusCopied)).To(HaveLen(2))
@@ -237,7 +237,7 @@ func TestRetagSkipsExistingDigestBeforeMappingCollision(t *testing.T) {
 		Selector: apiv1.Selector{Regex: &apiv1.RegexFilter{Pattern: `^v?(?P<version>1\.2\.3)$`}, Limit: new(0)},
 		Retag:    &apiv1.RetagConfig{Template: `{{ .Groups.version }}-{{ base36 .Epoch }}`},
 	}
-	result, err := newRunner().Run(ctx, []sync.EntryMirror{New(client, entry, Options{Epoch: 36})})
+	result, err := newRunner().Run(ctx, []sync.EntryMirror{New(client, entry, Options{Epoch: time.Unix(36, 0)})})
 	g.Expect(err).NotTo(HaveOccurred())
 	g.Expect(result.Entries[0].Status).To(Equal(apiv1.EntryCompleted), result.Entries[0].Error)
 	g.Expect(tagsWithStatus(result.Entries[0], apiv1.StatusSkipped)).To(HaveLen(2))
@@ -262,7 +262,7 @@ func TestRetagLooksUpEachDestinationTagAtMostOnce(t *testing.T) {
 	}
 	transport := &recordManifestHeads{}
 	client = oci.NewClient(oci.Insecure(), oci.WithDestinationTransport(transport))
-	plan, err := New(client, entry, Options{Epoch: 36}).Plan(ctx)
+	plan, err := New(client, entry, Options{Epoch: time.Unix(36, 0)}).Plan(ctx)
 	g.Expect(err).NotTo(HaveOccurred())
 	g.Expect(plan.Jobs).To(HaveLen(2))
 	g.Expect(plan.Jobs[0].DestinationTag).To(Equal("c"))
@@ -300,7 +300,7 @@ func TestRetagExistingGeneratedTagDrift(t *testing.T) {
 		Retag:            &apiv1.RetagConfig{Template: `{{ .Tag }}-{{ base36 .Epoch }}`},
 		IncludeReferrers: true,
 	}
-	result, err := newRunner().Run(ctx, []sync.EntryMirror{New(client, entry, Options{Epoch: 36})})
+	result, err := newRunner().Run(ctx, []sync.EntryMirror{New(client, entry, Options{Epoch: time.Unix(36, 0)})})
 	g.Expect(err).NotTo(HaveOccurred())
 	g.Expect(result.Entries[0].Tags[0].Status).To(Equal(apiv1.StatusDrifted))
 	g.Expect(result.Entries[0].Tags[0].DestinationTag).To(Equal("1.2.3-10"))
@@ -374,7 +374,7 @@ func TestRetagCollisionBeforeCopy(t *testing.T) {
 		Selector: apiv1.Selector{Regex: &apiv1.RegexFilter{Pattern: `^v?(?P<version>1\.2\.3)$`}, Limit: new(0)},
 		Retag:    &apiv1.RetagConfig{Template: `{{ .Groups.version }}-{{ base36 .Epoch }}`},
 	}
-	result, err := newRunner().Run(ctx, []sync.EntryMirror{New(client, entry, Options{Epoch: 36})})
+	result, err := newRunner().Run(ctx, []sync.EntryMirror{New(client, entry, Options{Epoch: time.Unix(36, 0)})})
 	g.Expect(err).NotTo(HaveOccurred())
 	g.Expect(result.Entries[0].Status).To(Equal(apiv1.EntryFailed))
 	g.Expect(result.Entries[0].Error).To(ContainSubstring("retag collision"))
@@ -395,7 +395,7 @@ func TestRetagUsesDestinationTransportForHistory(t *testing.T) {
 		Retag:    &apiv1.RetagConfig{Template: `{{ .Tag }}-{{ base36 .Epoch }}`},
 	}
 
-	result, err := newRunner().Run(ctx, []sync.EntryMirror{New(client, entry, Options{Epoch: 36})})
+	result, err := newRunner().Run(ctx, []sync.EntryMirror{New(client, entry, Options{Epoch: time.Unix(36, 0)})})
 	g.Expect(err).NotTo(HaveOccurred())
 	g.Expect(result.Entries[0].Status).To(Equal(apiv1.EntryCompleted), result.Entries[0].Error)
 	g.Expect(result.Entries[0].Tags[0].Status).To(Equal(apiv1.StatusCopied))
@@ -426,7 +426,7 @@ func TestRetagHistoryListingFailureDoesNotCopy(t *testing.T) {
 		Selector: apiv1.Selector{Tags: []string{"1.2.3"}},
 		Retag:    &apiv1.RetagConfig{Template: `{{ .Tag }}-{{ base36 .Epoch }}`},
 	}
-	result, err := newRunner().Run(ctx, []sync.EntryMirror{New(client, entry, Options{Epoch: 36})})
+	result, err := newRunner().Run(ctx, []sync.EntryMirror{New(client, entry, Options{Epoch: time.Unix(36, 0)})})
 	g.Expect(err).NotTo(HaveOccurred())
 	g.Expect(result.Entries[0].Status).To(Equal(apiv1.EntryFailed))
 	g.Expect(result.Entries[0].Error).To(ContainSubstring("list destination tags"))

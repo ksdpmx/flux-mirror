@@ -218,7 +218,7 @@ artifacts:
         extract: '$version'
       semver: ">=1.20.0-0"
     retag:
-      template: '{{ .Groups.version }}-t{{ base36pad .Epoch }}'
+      template: '{{ .Groups.version }}-t{{ base36pad 9 .EpochMs }}'
 ```
 
 The template supports literal text and these Go template actions:
@@ -226,17 +226,18 @@ The template supports literal text and these Go template actions:
 - `{{ .Tag }}` is the original source tag, including any prefix.
 - `{{ .Groups.version }}` is a named capture from `selector.regex.pattern`.
   The named group must exist and must not be empty for a selected tag.
-- `{{ base36 .Epoch }}` is the lowercase base36 encoding of the Unix timestamp
-  in seconds, fixed once for the sync run.
-- `{{ base36pad .Epoch }}` uses the same encoding, padded on the left with zeros
-  to exactly seven digits. It fails if the epoch does not fit in seven digits.
-  Use a letter prefix such as `t` so SemVer compares the suffix as a string
-  even when all seven digits are numeric. For the same source version, this
-  preserves timestamp order across the six-to-seven digit rollover.
+- `{{ base36 .Epoch }}` encodes the sync start timestamp in Unix seconds, and
+  `{{ base36 .EpochMs }}` encodes that same instant in Unix milliseconds.
+- `{{ base36pad .Epoch }}` encodes seconds and left-pads to seven base36 digits.
+  An explicit width from 1 to 128 can precede either field. Milliseconds require
+  an explicit width, for example `{{ base36pad 9 .EpochMs }}`. Rendering fails
+  if the timestamp does not fit in the chosen width.
+  Use a letter prefix such as `t` to keep the suffix alphanumeric for SemVer
+  comparison even if the padded timestamp contains only digits.
 
-When migrating tags already using `-t{{ base36 .Epoch }}`, use a lexically
-later prefix such as `-u{{ base36pad .Epoch }}` to keep new tags ordered after
-old tags of the same source version.
+When migrating `-t` tags created with seconds-based epochs or unpadded
+timestamps, use a lexically later prefix such as `-u{{ base36pad 9 .EpochMs }}`
+to keep new tags ordered after old tags of the same source version.
 
 Other actions, pipelines, conditionals, and functions are not supported. The
 rendered tag must satisfy OCI tag syntax. Selected tags that require copying

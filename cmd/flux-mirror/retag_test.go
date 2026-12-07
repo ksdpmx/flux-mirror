@@ -9,7 +9,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
+	"time"
 
 	. "github.com/onsi/gomega"
 
@@ -37,7 +40,7 @@ artifacts:
         extract: '$version'
       semver: ">=1.2.3-0"
     retag:
-      template: '{{ .Groups.version }}-{{ base36 .Epoch }}'
+      template: '{{ .Groups.version }}-s{{ base36pad .Epoch }}-m{{ base36pad 9 .EpochMs }}'
 `, src, dst)
 	g.Expect(os.WriteFile(path, []byte(body), 0o600)).To(Succeed())
 	t.Setenv("FLUX_MIRROR_CONFIG", "")
@@ -52,9 +55,19 @@ artifacts:
 		return report.Report.Results[0].Tags[0]
 	}
 
+	start := time.Now().UnixMilli()
 	first := run()
+	end := time.Now().UnixMilli()
 	g.Expect(first.Status).To(Equal(apiv1.StatusCopied))
-	g.Expect(first.DestinationTag).To(MatchRegexp(`^1\.2\.3-r1-[0-9a-z]+$`))
+	g.Expect(first.DestinationTag).To(MatchRegexp(`^1\.2\.3-r1-s[0-9a-z]{7}-m[0-9a-z]{9}$`))
+	seconds, millis, _ := strings.Cut(strings.TrimPrefix(first.DestinationTag, "1.2.3-r1-s"), "-m")
+	epochSeconds, err := strconv.ParseInt(seconds, 36, 64)
+	g.Expect(err).NotTo(HaveOccurred())
+	epochMillis, err := strconv.ParseInt(millis, 36, 64)
+	g.Expect(err).NotTo(HaveOccurred())
+	g.Expect(epochMillis).To(BeNumerically(">=", start))
+	g.Expect(epochMillis).To(BeNumerically("<=", end))
+	g.Expect(epochMillis / 1000).To(Equal(epochSeconds))
 	second := run()
 	g.Expect(second.Status).To(Equal(apiv1.StatusSkipped))
 	g.Expect(second.DestinationTag).To(Equal(first.DestinationTag))
