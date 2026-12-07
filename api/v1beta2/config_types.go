@@ -631,7 +631,8 @@ type ArtifactEntry struct {
 // RetagConfig configures destination tag mapping for OCI artifacts.
 type RetagConfig struct {
 	// Template is a Go template using .Tag, selector regex .Groups, and
-	// {{ base36 .Epoch }}. Epoch is the Unix time at sync startup.
+	// {{ base36 .Epoch }} or {{ base36pad .Epoch }}. Epoch is the Unix time at
+	// sync startup. base36pad left-pads the epoch to seven base36 digits.
 	// +kubebuilder:validation:MinLength=1
 	Template string `json:"template"`
 }

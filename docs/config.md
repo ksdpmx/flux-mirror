@@ -218,7 +218,7 @@ artifacts:
         extract: '$version'
       semver: ">=1.20.0-0"
     retag:
-      template: '{{ .Groups.version }}-{{ base36 .Epoch }}'
+      template: '{{ .Groups.version }}-t{{ base36pad .Epoch }}'
 ```
 
 The template supports literal text and these Go template actions:
@@ -228,6 +228,15 @@ The template supports literal text and these Go template actions:
   The named group must exist and must not be empty for a selected tag.
 - `{{ base36 .Epoch }}` is the lowercase base36 encoding of the Unix timestamp
   in seconds, fixed once for the sync run.
+- `{{ base36pad .Epoch }}` uses the same encoding, padded on the left with zeros
+  to exactly seven digits. It fails if the epoch does not fit in seven digits.
+  Use a letter prefix such as `t` so SemVer compares the suffix as a string
+  even when all seven digits are numeric. For the same source version, this
+  preserves timestamp order across the six-to-seven digit rollover.
+
+When migrating tags already using `-t{{ base36 .Epoch }}`, use a lexically
+later prefix such as `-u{{ base36pad .Epoch }}` to keep new tags ordered after
+old tags of the same source version.
 
 Other actions, pipelines, conditionals, and functions are not supported. The
 rendered tag must satisfy OCI tag syntax. Selected tags that require copying

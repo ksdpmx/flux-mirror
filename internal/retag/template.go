@@ -16,6 +16,18 @@ import (
 
 var validTag = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9._-]{0,127}$`)
 
+const base36EpochWidth = 7
+
+func base36(n int64) string { return strconv.FormatInt(n, 36) }
+
+func base36Pad(epoch int64) (string, error) {
+	encoded := base36(epoch)
+	if len(encoded) > base36EpochWidth {
+		return "", fmt.Errorf("epoch %d exceeds %d base36 digits", epoch, base36EpochWidth)
+	}
+	return strings.Repeat("0", base36EpochWidth-len(encoded)) + encoded, nil
+}
+
 // Template is a restricted Go template for destination tags.
 type Template struct {
 	template *template.Template
@@ -28,9 +40,8 @@ func Parse(text, selectorPattern string) (*Template, error) {
 	if strings.TrimSpace(text) == "" {
 		return nil, fmt.Errorf("template is required")
 	}
-	t, err := template.New("retag").Option("missingkey=error").Funcs(template.FuncMap{
-		"base36": func(n int64) string { return strconv.FormatInt(n, 36) },
-	}).Parse(text)
+	epochFuncs := template.FuncMap{"base36": base36, "base36pad": base36Pad}
+	t, err := template.New("retag").Option("missingkey=error").Funcs(epochFuncs).Parse(text)
 	if err != nil {
 		return nil, fmt.Errorf("parse template: %w", err)
 	}
@@ -69,7 +80,7 @@ func Parse(text, selectorPattern string) (*Template, error) {
 			if len(args) == 2 {
 				fn, ok := args[0].(*parse.IdentifierNode)
 				field, fieldOK := args[1].(*parse.FieldNode)
-				if ok && fieldOK && fn.Ident == "base36" && len(field.Ident) == 1 && field.Ident[0] == "Epoch" {
+				if ok && fieldOK && epochFuncs[fn.Ident] != nil && len(field.Ident) == 1 && field.Ident[0] == "Epoch" {
 					continue
 				}
 			}

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Masterminds/semver/v3"
 	. "github.com/onsi/gomega"
 )
 
@@ -45,12 +46,43 @@ func TestTemplateRender(t *testing.T) {
 	}
 }
 
+func TestTemplatePaddedEpochPreservesSemverOrder(t *testing.T) {
+	g := NewWithT(t)
+	tmpl, err := Parse(`{{ .Tag }}-t{{ base36pad .Epoch }}`, "")
+	g.Expect(err).NotTo(HaveOccurred())
+	const firstSevenDigitEpoch = 2_176_782_336
+	var previous *semver.Version
+	for _, tc := range []struct {
+		epoch int64
+		tag   string
+	}{
+		{36, "1.2.3-t0000010"},
+		{firstSevenDigitEpoch - 1, "1.2.3-t0zzzzzz"},
+		{firstSevenDigitEpoch, "1.2.3-t1000000"},
+	} {
+		tag, err := tmpl.Render("1.2.3", tc.epoch)
+		g.Expect(err).NotTo(HaveOccurred())
+		g.Expect(tag).To(Equal(tc.tag))
+		v, err := semver.StrictNewVersion(tag)
+		g.Expect(err).NotTo(HaveOccurred())
+		if previous != nil {
+			g.Expect(previous.LessThan(v)).To(BeTrue(), "%s should sort before %s", previous, v)
+		}
+		previous = v
+	}
+
+	const firstEightDigitEpoch = 78_364_164_096
+	_, err = tmpl.Render("1.2.3", firstEightDigitEpoch)
+	g.Expect(err).To(MatchError(ContainSubstring("exceeds 7 base36 digits")))
+}
+
 func TestTemplateRejectsUnsupportedAndInvalidValues(t *testing.T) {
 	for _, tc := range []struct {
 		name, template, pattern string
 	}{
 		{name: "unknown group", template: `{{ .Groups.version }}`},
 		{name: "unknown action", template: `{{ .Epoch }}`},
+		{name: "padded timestamp needs Epoch", template: `{{ base36pad .Tag }}`},
 		{name: "pipeline", template: `{{ .Tag | printf "%s" }}`},
 		{name: "conditional", template: `{{ if .Tag }}x{{ end }}`},
 	} {

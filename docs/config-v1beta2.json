@@ -349,7 +349,7 @@
             "description": "Retag maps selected source tags to destination tags.",
             "properties": {
               "template": {
-                "description": "Template is a Go template using .Tag, selector regex .Groups, and\n{{ base36 .Epoch }}. Epoch is the Unix time at sync startup.",
+                "description": "Template is a Go template using .Tag, selector regex .Groups, and\n{{ base36 .Epoch }} or {{ base36pad .Epoch }}. Epoch is the Unix time at\nsync startup. base36pad left-pads the epoch to seven base36 digits.",
                 "minLength": 1,
                 "type": "string"
               }
