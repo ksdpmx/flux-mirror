@@ -123,10 +123,11 @@ Each entry has two required fields:
 - `.source`, the OCI repository the artifact is pulled from, written without a
   scheme (e.g. `ghcr.io/fluxcd/flux-cli`).
 - `.destination`, the OCI repository the artifact is pushed to, written without a
-  scheme. Selected tags are mirrored to the same tag at the destination.
+  scheme. By default, selected tags are mirrored to the same tag at the destination.
 
 It also has optional fields documented below: `.selector`
-([Tag selection](#tag-selection)), `.includeReferrers` ([Referrers](#referrers)),
+([Tag selection](#tag-selection)), `.retag` ([Retagging](#retagging)),
+`.includeReferrers` ([Referrers](#referrers)),
 `.verify` ([Signature verification](#signature-verification)), `.hooks`
 ([Pre-copy hooks](#pre-copy-hooks)), `.overwrite`
 ([Overwrite and drift behavior](#overwrite-and-drift-behavior)), 
@@ -200,6 +201,63 @@ selector:
 With `.tags`, the source repository's tags are not listed, so planning cost
 does not grow with the size of the repository. A listed tag that does not exist
 at the source fails that tag's job.
+
+#### Retagging
+
+`.artifacts[].retag.template` maps each selected source tag to an OCI
+destination tag. It is supported only with `destinationType: oci`, not for
+`charts` or Artifactory Helm destinations. For example:
+
+```yaml
+artifacts:
+  - source: registry.example.com/app
+    destination: mirror.example.com/app
+    selector:
+      regex:
+        pattern: '^v?(?P<version>[0-9]+\.[0-9]+\.[0-9]+-r[0-9]+)$'
+        extract: '$version'
+      semver: ">=1.20.0-0"
+    retag:
+      template: '{{ .Groups.version }}-{{ base36 .Epoch }}'
+```
+
+The template supports literal text and these Go template actions:
+
+- `{{ .Tag }}` is the original source tag, including any prefix.
+- `{{ .Groups.version }}` is a named capture from `selector.regex.pattern`.
+  The named group must exist and must not be empty for a selected tag.
+- `{{ base36 .Epoch }}` is the lowercase base36 encoding of the Unix timestamp
+  in seconds, fixed once for the sync run.
+
+Other actions, pipelines, conditionals, and functions are not supported. The
+rendered tag must satisfy OCI tag syntax. Selected tags that require copying
+must not map to the same destination tag within an entry. An overwrite also
+fails planning if it would change a destination tag reused by another selected
+source tag with a different digest.
+For OCI Helm charts, retagging does not change `Chart.yaml` metadata; Helm
+clients may require the destination tag to match the chart version.
+
+The destination repository is listed using destination credentials. If any
+destination tag has the same digest as the source, that tag is reported as
+`up-to-date` and no new tag is pushed, regardless of its name. Otherwise, a new
+destination tag is rendered and compared before hooks and copy. Drift and
+`overwrite` apply if the newly rendered destination tag already exists with
+different content. Two runs in the same second may generate the same tag; ECR
+immutable tag policies can still reject an overwrite.
+
+A digest match does not establish who created the destination tag or which
+verification policy ran. It skips pre-copy hooks and reuses the existing
+destination tag. With `includeReferrers: true`, the run still copies missing
+referrers for the matched digest. Before reuse, the run checks that the tag
+still points to the expected digest. A tag that moved or disappeared fails the
+job. If a newly mapped tag has drifted and overwrite is disabled, the run
+does not copy referrers for that tag. Destination tags are checked during entry
+planning: if the destination does not yet have a digest, multiple selected
+source tags with that digest are each copied under their mapped tags. Each
+destination tag's digest is resolved at most once during matching for an entry.
+Listing and digest reads still require registry permissions and can be costly
+for repositories with many tags. `--dry-run`
+performs the same checks and reports the mapped tag without copying.
 
 #### Referrers
 

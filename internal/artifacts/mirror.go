@@ -42,6 +42,8 @@ type Options struct {
 	// its referrers, which is one or two API calls per tag. Default 1
 	// (sequential).
 	PlanConcurrency int
+	// Epoch is the Unix time shared by retag templates in a sync run.
+	Epoch int64
 	// HookTimeout is the fallback timeout for hook steps with no explicit
 	// timeout. It defaults to five minutes.
 	HookTimeout time.Duration
@@ -187,6 +189,9 @@ func New(client *oci.Client, entry apiv1.ArtifactEntry, opts Options) sync.Entry
 	if opts.GateTimeout <= 0 {
 		opts.GateTimeout = 5 * time.Minute
 	}
+	if opts.Epoch == 0 {
+		opts.Epoch = time.Now().Unix()
+	}
 	if opts.Verifier == nil {
 		opts.Verifier = oci.NewVerifier(client)
 	}
@@ -208,6 +213,7 @@ type tagJob struct {
 	tag           string
 	src           string
 	dst           string
+	reusedTag     string // existing destination tag with the same digest
 	srcDigest     string // pre-fetched when verified or when refs were snapshotted; otherwise ""
 	refs          []oci.Referrer
 	overwrite     bool
@@ -254,6 +260,12 @@ func (m *mirror) Plan(ctx context.Context) (sync.Plan, error) {
 		}
 	}
 
+	retags, err := m.planRetags(ctx, sel.Tags)
+	if err != nil {
+		return plan, err
+	}
+	var mappedTags []string
+
 	jobs := make([]*tagJob, len(sel.Tags))
 	overrides := make([]*sync.Job, len(sel.Tags))
 	limit := len(sel.Tags)
@@ -294,9 +306,10 @@ func (m *mirror) Plan(ctx context.Context) (sync.Plan, error) {
 					skipDigest = info.Digest
 				}
 				overrides[i] = &sync.Job{
-					ID:           tag,
-					Dst:          job.dst,
-					Verification: ver,
+					ID:             tag,
+					Dst:            job.dst,
+					DestinationTag: mappedTag(mappedTags, i),
+					Verification:   ver,
 					Run: func(context.Context) (sync.JobResult, error) {
 						return sync.JobResult{
 							Status: apiv1.StatusSkipped,
@@ -313,9 +326,10 @@ func (m *mirror) Plan(ctx context.Context) (sync.Plan, error) {
 			// run, later tags are not attempted). Unlike a plan-time error,
 			// this keeps the entry status "completed".
 			overrides[i] = &sync.Job{
-				ID:        tag,
-				Dst:       job.dst,
-				PlanError: fmt.Errorf("verify %s: %w", job.src, err),
+				ID:             tag,
+				Dst:            job.dst,
+				DestinationTag: mappedTag(mappedTags, i),
+				PlanError:      fmt.Errorf("verify %s: %w", job.src, err),
 			}
 			jobs[i] = nil
 			limit = i + 1
@@ -326,6 +340,14 @@ func (m *mirror) Plan(ctx context.Context) (sync.Plan, error) {
 		}
 		job.srcDigest = info.Digest
 		job.verification = toVerification(info)
+	}
+
+	if err := m.matchDestinationDigests(ctx, retags, jobs[:limit]); err != nil {
+		return plan, err
+	}
+	mappedTags, err = m.assignRetags(retags, jobs[:limit])
+	if err != nil {
+		return plan, err
 	}
 
 	// Snapshot referrers at plan time, not inside the retry closure — this
@@ -392,18 +414,30 @@ func (m *mirror) Plan(ctx context.Context) (sync.Plan, error) {
 			continue
 		}
 		run := func(jctx context.Context) (sync.JobResult, error) { return m.runTag(jctx, job) }
-		if toHelmRepo {
+		gate := m.gateJob(job, toHelmRepo)
+		if job.reusedTag != "" {
+			gate = nil
+			run = func(jctx context.Context) (sync.JobResult, error) { return m.runReusedTag(jctx, job) }
+		} else if toHelmRepo {
 			run = func(jctx context.Context) (sync.JobResult, error) { return m.runChartTag(jctx, job) }
 		}
 		plan.Jobs = append(plan.Jobs, sync.Job{
-			ID:           job.tag,
-			Dst:          job.dst,
-			Verification: job.verification,
-			Gate:         m.gateJob(job, toHelmRepo),
-			Run:          run,
+			ID:             job.tag,
+			Dst:            job.dst,
+			DestinationTag: mappedTag(mappedTags, i),
+			Verification:   job.verification,
+			Gate:           gate,
+			Run:            run,
 		})
 	}
 	return plan, nil
+}
+
+func mappedTag(tags []string, i int) string {
+	if tags == nil {
+		return ""
+	}
+	return tags[i]
 }
 
 // selectTags returns the tags to mirror. Explicit selector tags are used
@@ -483,7 +517,7 @@ func (m *mirror) runTag(ctx context.Context, j *tagJob) (sync.JobResult, error) 
 	}
 
 	var refResults []apiv1.ReferrerResult
-	if len(j.refs) > 0 {
+	if st != apiv1.StatusDrifted && len(j.refs) > 0 {
 		refResults, err = m.mirrorReferrers(ctx, j.refs, j.overwrite)
 		if err != nil {
 			// A referrer failure fails the parent tag; carry the digest and the

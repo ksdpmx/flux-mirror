@@ -26,6 +26,7 @@ import (
 	"github.com/fluxcd/flux-mirror/internal/envelope"
 	"github.com/fluxcd/flux-mirror/internal/helmrepo"
 	"github.com/fluxcd/flux-mirror/internal/oci"
+	"github.com/fluxcd/flux-mirror/internal/retag"
 )
 
 // tagPattern is the OCI distribution spec grammar for a tag, defined at
@@ -674,6 +675,18 @@ func validateArtifactEntry(a apiv1.ArtifactEntry) error {
 	}
 	if err := validateSelector(a.Selector); err != nil {
 		return fmt.Errorf("selector: %w", err)
+	}
+	if a.Retag != nil {
+		if a.EffectiveDestinationType() != apiv1.DestinationTypeOCI {
+			return fmt.Errorf("retag requires destinationType %q", apiv1.DestinationTypeOCI)
+		}
+		pattern := ""
+		if a.Selector.Regex != nil {
+			pattern = a.Selector.Regex.Pattern
+		}
+		if _, err := retag.Parse(a.Retag.Template, pattern); err != nil {
+			return fmt.Errorf("retag: %w", err)
+		}
 	}
 	if a.Verify != nil {
 		if err := validateVerification(*a.Verify); err != nil {

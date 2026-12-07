@@ -940,7 +940,10 @@ scans a directory; both accept `--policies`, `--projects`, `--timeout`,
     `Chart.yaml` exists and name/version are non-empty).
   - `artifacts` image to OCI is already streamed by crane; no change.
   - Optionally bound in-memory bytes across jobs with a weighted semaphore.
-- **B7. Retag on sync.** Today the destination tag always equals the source tag.
+- **B7. Retag on sync.**
+  Update: OCI artifacts now support `retag.template`, destination digest
+  deduplication, and destination tags in reports. OCI charts and the separate
+  `sk8s-flux-mirror` Helm chart integration remain to be designed.
   This is a core feature, not a hook. Post: a post step could only add an alias
   after copying under the source tag, which leaves the source tag behind (it
   cannot be deleted on immutable repositories) and breaks the up-to-date and

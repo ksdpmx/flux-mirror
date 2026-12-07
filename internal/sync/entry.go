@@ -45,6 +45,8 @@ type Job struct {
 	// ID is a short identifier for the work unit (tag name for artifacts,
 	// chart version for charts in M2). Used in summary output and log lines.
 	ID string
+	// DestinationTag is the mapped or matching existing tag for retagged jobs.
+	DestinationTag string
 	// Dst is the fully-qualified destination reference (`repo:tag`) for
 	// this unit of work. Surfaced verbatim to OnJobFinished so the cmd
 	// layer can display the "-> dst" line without re-deriving it.

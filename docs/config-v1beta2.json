@@ -344,6 +344,21 @@
             "description": "Overwrite re-mirrors tags that already exist at the destination.",
             "type": "boolean"
           },
+          "retag": {
+            "additionalProperties": false,
+            "description": "Retag maps selected source tags to destination tags.",
+            "properties": {
+              "template": {
+                "description": "Template is a Go template using .Tag, selector regex .Groups, and\n{{ base36 .Epoch }}. Epoch is the Unix time at sync startup.",
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "template"
+            ],
+            "type": "object"
+          },
           "selector": {
             "additionalProperties": false,
             "description": "Selector selects which tags to mirror.",

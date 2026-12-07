@@ -150,6 +150,10 @@ type TagResult struct {
 	// Tag is the tag name.
 	Tag string `json:"tag"`
 
+	// DestinationTag is the mapped or matching existing tag when retag is configured.
+	// +optional
+	DestinationTag string `json:"destinationTag,omitempty"`
+
 	// Status is the per-tag outcome.
 	Status Status `json:"status"`
 

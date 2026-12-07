@@ -66,6 +66,10 @@
                   "additionalProperties": false,
                   "description": "TagResult is one tag's row in the report. Optional fields follow the wire\ncontract: digest when resolved; reason on skipped or blocked; error only on\nfailed; referrers only when includeReferrers surfaced any; verification only\nwhen a signature was confirmed; steps only when hooks ran.",
                   "properties": {
+                    "destinationTag": {
+                      "description": "DestinationTag is the mapped or matching existing tag when retag is configured.",
+                      "type": "string"
+                    },
                     "digest": {
                       "description": "Digest is the resolved source artifact digest.",
                       "type": "string"

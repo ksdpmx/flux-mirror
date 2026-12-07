@@ -37,6 +37,8 @@ on upstream chart repositories.
 - **Selector pipeline** — the same four-step `regex → semver → sort → top-N`
   filter for OCI artifacts and Helm charts. Sort by `semver`, `alphabetical`, or
   `numerical`.
+- **Retagging** — map selected OCI artifact tags to destination tags using a
+  template, skipping copies when any destination tag has the same digest.
 - **Idempotent** — destination digests are compared per tag/version. Re-runs
   copy only what's missing or drifted.
 - **Drift gating** — destination drift (different content under the same tag) is reported

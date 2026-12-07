@@ -84,6 +84,37 @@ artifacts:
 	g.Expect(cfg.Artifacts[2].Selector.Tags).To(Equal([]string{"9.5.6", "latest"}))
 }
 
+func TestValidateRetag(t *testing.T) {
+	tests := []struct {
+		name, template, pattern, destinationType, wantError string
+	}{
+		{name: "tag", template: `{{ .Tag }}-{{ base36 .Epoch }}`},
+		{name: "group", template: `{{ .Groups.version }}-{{ base36 .Epoch }}`, pattern: `^v(?P<version>.+)$`},
+		{name: "missing group", template: `{{ .Groups.version }}`, wantError: "no named group"},
+		{name: "unsupported expression", template: `{{ .Epoch }}`, wantError: "unsupported template action"},
+		{name: "artifactory", template: `{{ .Tag }}`, destinationType: DestinationTypeArtifactory, wantError: "retag requires"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			g := NewWithT(t)
+			entry := ArtifactEntry{
+				Source: "example.com/src", Destination: "example.com/dst",
+				DestinationType: tt.destinationType,
+				Retag:           &RetagConfig{Template: tt.template},
+			}
+			if tt.pattern != "" {
+				entry.Selector.Regex = &RegexFilter{Pattern: tt.pattern}
+			}
+			err := validateArtifactEntry(entry)
+			if tt.wantError == "" {
+				g.Expect(err).NotTo(HaveOccurred())
+			} else {
+				g.Expect(err).To(MatchError(ContainSubstring(tt.wantError)))
+			}
+		})
+	}
+}
+
 func TestDecode_EnvSubstitution(t *testing.T) {
 	g := NewWithT(t)
 	t.Setenv("CREDENTIAL_KEY", "value")

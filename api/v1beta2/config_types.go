@@ -600,6 +600,10 @@ type ArtifactEntry struct {
 	// Selector selects which tags to mirror.
 	Selector Selector `json:"selector"`
 
+	// Retag maps selected source tags to destination tags.
+	// +optional
+	Retag *RetagConfig `json:"retag,omitempty"`
+
 	// Overwrite re-mirrors tags that already exist at the destination.
 	// +optional
 	Overwrite bool `json:"overwrite,omitempty"`
@@ -622,6 +626,14 @@ type ArtifactEntry struct {
 	// Hooks configures checks that run before an artifact is copied.
 	// +optional
 	Hooks *ArtifactHooks `json:"hooks,omitempty"`
+}
+
+// RetagConfig configures destination tag mapping for OCI artifacts.
+type RetagConfig struct {
+	// Template is a Go template using .Tag, selector regex .Groups, and
+	// {{ base36 .Epoch }}. Epoch is the Unix time at sync startup.
+	// +kubebuilder:validation:MinLength=1
+	Template string `json:"template"`
 }
 
 // EffectiveDestinationType returns the destination type with the documented

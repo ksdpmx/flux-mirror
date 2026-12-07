@@ -137,11 +137,12 @@ func (r *Runner) runEntry(ctx context.Context, m EntryMirror) (apiv1.EntryResult
 		// before the failure; a plan-failed/verify-failed row leaves both empty
 		// (zero JobResult), so the error stands alone.
 		row := apiv1.TagResult{
-			Tag:          job.ID,
-			Verification: job.Verification,
-			Digest:       res.Digest,
-			Referrers:    res.Referrers,
-			Steps:        res.Steps,
+			Tag:            job.ID,
+			DestinationTag: job.DestinationTag,
+			Verification:   job.Verification,
+			Digest:         res.Digest,
+			Referrers:      res.Referrers,
+			Steps:          res.Steps,
 		}
 		if err != nil {
 			row.Status = apiv1.StatusFailed

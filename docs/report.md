@@ -83,6 +83,7 @@ problems, not an entry-level failure.
 | Key            | Description                                                                                     |
 |----------------|-------------------------------------------------------------------------------------------------|
 | `tag`          | Tag name (artifacts) or chart version (charts).                                                 |
+| `destinationTag` | Mapped destination tag when artifact retagging is configured, or the matching existing tag on skip. |
 | `status`       | Per-tag outcome — see [Status](#status-values).                                                 |
 | `digest`       | Source artifact digest, when resolved. Absent on a verify-failed row.                           |
 | `reason`       | Why a tag was skipped, or the hook name that blocked it.                                          |
@@ -126,10 +127,11 @@ SBOM, or an attestation) mirrored alongside its parent tag.
 | `status`       | Same [Status](#status-values) enum as a tag.               |
 | `reason`       | Present only on `skipped` (same [Reason](#reason-values)). |
 
-Referrers are reported for any tag whose mirror flow reached the referrer step — every
-status except `failed` (the tag copy errored first) and the `signature-too-new` skip
-(deferred without mirroring). In `--dry-run`, referrers are still evaluated and reported
-with `would-copy` / `would-overwrite` / `skipped` statuses.
+Referrers are reported for any tag whose mirror flow reaches the referrer step,
+including an up-to-date retag digest match with `includeReferrers: true`. If a
+referrer copy fails, the failed tag row includes results up to and including
+that referrer. In `--dry-run`, referrers are evaluated and reported with
+`would-copy` / `would-overwrite` / `skipped` statuses.
 
 ## Verification fields
 

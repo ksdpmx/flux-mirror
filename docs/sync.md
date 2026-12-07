@@ -190,6 +190,8 @@ show whether a scan is still running.
 `tags[]` array of per-tag rows. Every row has a `status` and, when known, a
 source `digest`; skipped rows carry a `reason`; verified rows carry a
 `verification` block; and, with `includeReferrers: true`, a `referrers[]` array.
+Retagged artifacts also include `destinationTag`, the mapped or matching
+existing destination tag.
 The envelope is documented by the [sync report schema](report.md).
 
 ```bash
