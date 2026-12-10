@@ -13,6 +13,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/name"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
+	"github.com/sigstore/sigstore-go/pkg/bundle"
 	"github.com/sigstore/sigstore-go/pkg/verify"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
@@ -22,7 +23,7 @@ import (
 
 type cosignVerifier interface {
 	VerifyWithDiscovery(context.Context, string, apiv1.ArtifactVerification, oci.SignatureDiscoverer) (*oci.VerificationInfo, error)
-	VerifyWithKey(context.Context, string, string, *metav1.Duration, oci.SignatureDiscoverer) (*oci.VerificationInfo, error)
+	VerifyWithKey(context.Context, string, string, *metav1.Duration, bool, oci.SignatureDiscoverer) (*oci.VerificationInfo, error)
 	VerifyAttestation(context.Context, string, string, oci.AttestationTrust, oci.AttestationDiscoverer) (string, error)
 	ResolvePlatforms(context.Context, string, []string) (map[string]string, error)
 }
@@ -89,6 +90,7 @@ func newCosignTrust(v apiv1.CosignVerifier) (cosignTrust, error) {
 type cosignPolicy struct {
 	signature    cosignTrust
 	minAge       *metav1.Duration
+	requireTlog  bool
 	attestations []cosignAttestationPolicy
 }
 
@@ -102,7 +104,7 @@ func newCosignPolicy(p apiv1.CosignPolicy) (cosignPolicy, error) {
 	if err != nil {
 		return cosignPolicy{}, fmt.Errorf("signature: %w", err)
 	}
-	policy := cosignPolicy{signature: signature, minAge: p.Signature.MinAge}
+	policy := cosignPolicy{signature: signature, minAge: p.Signature.MinAge, requireTlog: p.Signature.EffectiveTlog()}
 	for i, a := range p.Attestations {
 		predicateType, ok := apiv1.EffectivePredicateType(a.Type)
 		if !ok {
@@ -188,14 +190,17 @@ func (s cosignStep) verify(ctx context.Context, ref, digest string, policy cosig
 	var info *oci.VerificationInfo
 	var err error
 	sig := policy.signature
+	discoverSignature := func(repo name.Repository, digest v1.Hash, opts ...remote.Option) (*bundle.Bundle, []byte, error) {
+		return discoverCosignBundle(repo, digest, policy.requireTlog, opts...)
+	}
 	if sig.publicKey != "" {
-		info, err = s.verifier.VerifyWithKey(ctx, ref, sig.publicKey, policy.minAge, discoverCosignBundle)
+		info, err = s.verifier.VerifyWithKey(ctx, ref, sig.publicKey, policy.minAge, policy.requireTlog, discoverSignature)
 	} else {
 		info, err = s.verifier.VerifyWithDiscovery(ctx, ref, apiv1.ArtifactVerification{
 			Provider:          apiv1.VerifyProviderCosign,
 			MatchOIDCIdentity: sig.identities,
 			MinAge:            policy.minAge,
-		}, discoverCosignBundle)
+		}, discoverSignature)
 	}
 	if err != nil {
 		var tooNew *oci.SignatureTooNewError

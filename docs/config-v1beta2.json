@@ -74,7 +74,7 @@
                                 "type": "array"
                               },
                               "publicKey": {
-                                "description": "PublicKey is a PEM-encoded public key (ECDSA, RSA or Ed25519) that must\nhave made the signature (key-based, as with cosign sign --key). The\nsignature must also be in a transparency log. It cannot be combined with\nMatchOIDCIdentity.",
+                                "description": "PublicKey is a PEM-encoded public key (ECDSA, RSA or Ed25519) that must\nhave made the signature (key-based, as with cosign sign --key). It cannot\nbe combined with MatchOIDCIdentity.",
                                 "type": "string"
                               },
                               "type": {
@@ -123,7 +123,7 @@
                                     "type": "array"
                                   },
                                   "publicKey": {
-                                    "description": "PublicKey is a PEM-encoded public key (ECDSA, RSA or Ed25519) that must\nhave made the signature (key-based, as with cosign sign --key). The\nsignature must also be in a transparency log. It cannot be combined with\nMatchOIDCIdentity.",
+                                    "description": "PublicKey is a PEM-encoded public key (ECDSA, RSA or Ed25519) that must\nhave made the signature (key-based, as with cosign sign --key). It cannot\nbe combined with MatchOIDCIdentity.",
                                     "type": "string"
                                   },
                                   "type": {
@@ -178,8 +178,13 @@
                                   "type": "string"
                                 },
                                 "publicKey": {
-                                  "description": "PublicKey is a PEM-encoded public key (ECDSA, RSA or Ed25519) that must\nhave made the signature (key-based, as with cosign sign --key). The\nsignature must also be in a transparency log. It cannot be combined with\nMatchOIDCIdentity.",
+                                  "description": "PublicKey is a PEM-encoded public key (ECDSA, RSA or Ed25519) that must\nhave made the signature (key-based, as with cosign sign --key). It cannot\nbe combined with MatchOIDCIdentity.",
                                   "type": "string"
+                                },
+                                "tlog": {
+                                  "default": true,
+                                  "description": "Tlog requires a verified Rekor entry and its timestamp. It defaults to\ntrue. Set it to false only with PublicKey and without MinAge.",
+                                  "type": "boolean"
                                 }
                               },
                               "type": "object"
@@ -223,8 +228,13 @@
                               "type": "string"
                             },
                             "publicKey": {
-                              "description": "PublicKey is a PEM-encoded public key (ECDSA, RSA or Ed25519) that must\nhave made the signature (key-based, as with cosign sign --key). The\nsignature must also be in a transparency log. It cannot be combined with\nMatchOIDCIdentity.",
+                              "description": "PublicKey is a PEM-encoded public key (ECDSA, RSA or Ed25519) that must\nhave made the signature (key-based, as with cosign sign --key). It cannot\nbe combined with MatchOIDCIdentity.",
                               "type": "string"
+                            },
+                            "tlog": {
+                              "default": true,
+                              "description": "Tlog requires a verified Rekor entry and its timestamp. It defaults to\ntrue. Set it to false only with PublicKey and without MinAge.",
+                              "type": "boolean"
                             }
                           },
                           "type": "object"
@@ -534,7 +544,7 @@
                                 "type": "array"
                               },
                               "publicKey": {
-                                "description": "PublicKey is a PEM-encoded public key (ECDSA, RSA or Ed25519) that must\nhave made the signature (key-based, as with cosign sign --key). The\nsignature must also be in a transparency log. It cannot be combined with\nMatchOIDCIdentity.",
+                                "description": "PublicKey is a PEM-encoded public key (ECDSA, RSA or Ed25519) that must\nhave made the signature (key-based, as with cosign sign --key). It cannot\nbe combined with MatchOIDCIdentity.",
                                 "type": "string"
                               },
                               "type": {
@@ -583,7 +593,7 @@
                                     "type": "array"
                                   },
                                   "publicKey": {
-                                    "description": "PublicKey is a PEM-encoded public key (ECDSA, RSA or Ed25519) that must\nhave made the signature (key-based, as with cosign sign --key). The\nsignature must also be in a transparency log. It cannot be combined with\nMatchOIDCIdentity.",
+                                    "description": "PublicKey is a PEM-encoded public key (ECDSA, RSA or Ed25519) that must\nhave made the signature (key-based, as with cosign sign --key). It cannot\nbe combined with MatchOIDCIdentity.",
                                     "type": "string"
                                   },
                                   "type": {
@@ -638,8 +648,13 @@
                                   "type": "string"
                                 },
                                 "publicKey": {
-                                  "description": "PublicKey is a PEM-encoded public key (ECDSA, RSA or Ed25519) that must\nhave made the signature (key-based, as with cosign sign --key). The\nsignature must also be in a transparency log. It cannot be combined with\nMatchOIDCIdentity.",
+                                  "description": "PublicKey is a PEM-encoded public key (ECDSA, RSA or Ed25519) that must\nhave made the signature (key-based, as with cosign sign --key). It cannot\nbe combined with MatchOIDCIdentity.",
                                   "type": "string"
+                                },
+                                "tlog": {
+                                  "default": true,
+                                  "description": "Tlog requires a verified Rekor entry and its timestamp. It defaults to\ntrue. Set it to false only with PublicKey and without MinAge.",
+                                  "type": "boolean"
                                 }
                               },
                               "type": "object"
@@ -683,8 +698,13 @@
                               "type": "string"
                             },
                             "publicKey": {
-                              "description": "PublicKey is a PEM-encoded public key (ECDSA, RSA or Ed25519) that must\nhave made the signature (key-based, as with cosign sign --key). The\nsignature must also be in a transparency log. It cannot be combined with\nMatchOIDCIdentity.",
+                              "description": "PublicKey is a PEM-encoded public key (ECDSA, RSA or Ed25519) that must\nhave made the signature (key-based, as with cosign sign --key). It cannot\nbe combined with MatchOIDCIdentity.",
                               "type": "string"
+                            },
+                            "tlog": {
+                              "default": true,
+                              "description": "Tlog requires a verified Rekor entry and its timestamp. It defaults to\ntrue. Set it to false only with PublicKey and without MinAge.",
+                              "type": "boolean"
                             }
                           },
                           "type": "object"

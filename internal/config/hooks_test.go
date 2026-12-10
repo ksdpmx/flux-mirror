@@ -328,6 +328,33 @@ func TestValidateArtifactHooks(t *testing.T) {
 	})
 }
 
+func TestValidateCosignSignatureTlog(t *testing.T) {
+	disabled := false
+	tests := []struct {
+		name   string
+		policy *apiv1.CosignPolicy
+		minAge *metav1.Duration
+		err    string
+	}{
+		{name: "public key", policy: keyPolicy()},
+		{name: "keyless", policy: idPolicy("issuer", "subject"), err: "tlog: false requires publicKey"},
+		{name: "minAge", policy: keyPolicy(), minAge: &metav1.Duration{Duration: time.Hour}, err: "tlog: false cannot be combined with minAge"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			g := NewWithT(t)
+			tt.policy.Signature.Tlog = &disabled
+			tt.policy.Signature.MinAge = tt.minAge
+			err := validateCosignPolicy(*tt.policy)
+			if tt.err != "" {
+				g.Expect(err).To(MatchError(ContainSubstring(tt.err)))
+				return
+			}
+			g.Expect(err).ToNot(HaveOccurred())
+		})
+	}
+}
+
 func TestValidateWizcliHook(t *testing.T) {
 	wizcliStep := func(mutate func(*apiv1.HookStep)) apiv1.HookStep {
 		step := apiv1.HookStep{

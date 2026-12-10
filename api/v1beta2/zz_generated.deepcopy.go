@@ -256,6 +256,11 @@ func (in *CosignPolicy) DeepCopy() *CosignPolicy {
 func (in *CosignSignature) DeepCopyInto(out *CosignSignature) {
 	*out = *in
 	in.CosignVerifier.DeepCopyInto(&out.CosignVerifier)
+	if in.Tlog != nil {
+		in, out := &in.Tlog, &out.Tlog
+		*out = new(bool)
+		**out = **in
+	}
 	if in.MinAge != nil {
 		in, out := &in.MinAge, &out.MinAge
 		*out = new(v1.Duration)

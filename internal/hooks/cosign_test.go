@@ -105,6 +105,7 @@ func (v *fakeCosignVerifier) VerifyWithKey(
 	ref string,
 	publicKeyPEM string,
 	minAge *metav1.Duration,
+	_ bool,
 	_ oci.SignatureDiscoverer,
 ) (*oci.VerificationInfo, error) {
 	v.keyCalls++

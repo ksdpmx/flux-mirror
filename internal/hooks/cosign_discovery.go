@@ -26,7 +26,7 @@ const (
 
 var errNoReferrerBundle = errors.New("no sigstore bundle found in OCI referrers")
 
-func discoverCosignBundle(repo name.Repository, digest v1.Hash, opts ...remote.Option) (*bundle.Bundle, []byte, error) {
+func discoverCosignBundle(repo name.Repository, digest v1.Hash, requireTlog bool, opts ...remote.Option) (*bundle.Bundle, []byte, error) {
 	discovered, err := findReferrerBundle(repo, digest, opts...)
 	if err == nil {
 		return discovered, nil, nil
@@ -36,7 +36,7 @@ func discoverCosignBundle(repo name.Repository, digest v1.Hash, opts ...remote.O
 		return nil, nil, err
 	}
 
-	tagBundle, payload, err := findCosignTagBundle(repo, digest, opts...)
+	tagBundle, payload, err := findCosignTagBundle(repo, digest, requireTlog, opts...)
 	if errors.Is(err, errNoCosignTagSignature) {
 		return nil, nil, oci.NewSignatureRejectedError(fmt.Errorf(
 			"no sigstore bundle found via OCI referrers or cosign tag-based discovery for %s", digest,

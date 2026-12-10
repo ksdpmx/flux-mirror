@@ -831,8 +831,14 @@ scans a directory; both accept `--policies`, `--projects`, `--timeout`,
   - **Key sources:** inline PEM only; no file path, KMS, HSM or Kubernetes
     Secret. Only ECDSA P-256 was tested; RSA and Ed25519 load but are untested.
   - **Trust root:** the public-good Sigstore (TUF) only; no private Fulcio, Rekor
-    or TUF. A signature that is not in a transparency log is always denied; there
-    is no switch to allow it (for example `--tlog-upload=false`).
+    or TUF. Public-key signatures can opt out of Rekor verification with
+    `signature.tlog: false`.
+  - **Attestation transparency log:** attestation verification requires Rekor.
+    Add a per-entry `tlog` option under `cosign.attestations[]` and
+    `cosign.platform.attestations[]`. Default to `true` and allow `false` only
+    with `publicKey`. Apply the option to OCI referrers and legacy `.att` tags,
+    and continue to verify the DSSE signature, subject digest and predicate
+    type. A missing required attestation still denies the tag.
   - **Tests:** no oci-level unit test for key-based verification (the virtual
     sigstore cannot sign with a key), only manual end-to-end runs; key-based
     `platform` and `minAge` have only fake-verifier hook tests. A wrong key reports

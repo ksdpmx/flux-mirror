@@ -825,6 +825,14 @@ func validateCosignPolicy(p apiv1.CosignPolicy) error {
 	if err := validateCosignVerifier(p.Signature.CosignVerifier); err != nil {
 		return fmt.Errorf("signature: %w", err)
 	}
+	if !p.Signature.EffectiveTlog() {
+		if p.Signature.PublicKey == "" {
+			return fmt.Errorf("signature: tlog: false requires publicKey")
+		}
+		if p.Signature.MinAge != nil {
+			return fmt.Errorf("signature: tlog: false cannot be combined with minAge")
+		}
+	}
 	if p.Signature.MinAge != nil && p.Signature.MinAge.Duration < 0 {
 		return fmt.Errorf("signature: minAge must be >= 0")
 	}

@@ -759,9 +759,8 @@ type CosignVerifier struct {
 	MatchOIDCIdentity []OIDCIdentity `json:"matchOIDCIdentity,omitempty"`
 
 	// PublicKey is a PEM-encoded public key (ECDSA, RSA or Ed25519) that must
-	// have made the signature (key-based, as with cosign sign --key). The
-	// signature must also be in a transparency log. It cannot be combined with
-	// MatchOIDCIdentity.
+	// have made the signature (key-based, as with cosign sign --key). It cannot
+	// be combined with MatchOIDCIdentity.
 	// +optional
 	PublicKey string `json:"publicKey,omitempty"`
 }
@@ -770,10 +769,21 @@ type CosignVerifier struct {
 type CosignSignature struct {
 	CosignVerifier `json:",inline"`
 
+	// Tlog requires a verified Rekor entry and its timestamp. It defaults to
+	// true. Set it to false only with PublicKey and without MinAge.
+	// +kubebuilder:default:=true
+	// +optional
+	Tlog *bool `json:"tlog,omitempty"`
+
 	// MinAge requires the signature to be at least this old before mirroring.
 	// It applies to the signature only, not to attestations.
 	// +optional
 	MinAge *metav1.Duration `json:"minAge,omitempty"`
+}
+
+// EffectiveTlog reports whether transparency log verification is required.
+func (s CosignSignature) EffectiveTlog() bool {
+	return s.Tlog == nil || *s.Tlog
 }
 
 // CosignAttestation is an attestation of one predicate type that must be

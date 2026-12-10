@@ -413,11 +413,15 @@ attestation also names its own trust in full; nothing is inherited.
   - `matchOIDCIdentity`, a list of Fulcio certificate identities with the same
     issuer and subject-regexp rules as [`verify`](#signature-verification).
   - `publicKey`, an inline PEM public key (ECDSA, RSA or Ed25519) that must have
-    made the signature, for artifacts signed with `cosign sign --key`. The
-    signature must also be in a transparency log (the Rekor bundle cosign stores
-    with it). The key is never taken from the signature, so obtain it from the
-    publisher, not from the registry. The report carries the key's SHA-256
-    fingerprint as `key`, and no `issuer` or `identity`.
+    made the signature, for artifacts signed with `cosign sign --key`. Obtain
+    the key from the publisher. The report carries the key's SHA-256 fingerprint
+    as `key`.
+
+  `signature.tlog` defaults to `true`, requiring a verified Rekor entry and its
+  timestamp. For publishers that provide a public key but no usable Rekor entry,
+  set `tlog: false` alongside `publicKey`. The hook still verifies the signature
+  and its binding to the digest. With `tlog: false`, `minAge` must be omitted.
+  Each signature policy, including `platform.signature`, sets its own `tlog`.
 
   `signature.minAge` is an optional duration that defers valid signatures until
   their verified Rekor integrated time is old enough; too-new signatures yield
@@ -426,8 +430,8 @@ attestation also names its own trust in full; nothing is inherited.
 - `attestations` is an optional list of attestations that must be attached to
   the digest. Top-level attestations apply to the tag's digest;
   `platform.attestations` apply to each selected platform digest. Each entry has
-  a `type` and its own `matchOIDCIdentity` or `publicKey`, with the rules of
-  `signature`. The attestation signer is often not the image
+  a `type` and its own `matchOIDCIdentity` or `publicKey`. Attestation
+  verification requires Rekor. The attestation signer is often not the image
   signer (for example the SLSA generator), which is why it is set per entry; when
   they are the same, write the identity once and reuse it with a YAML anchor. A
   `type` is a short alias, `spdx` (`https://spdx.dev/Document`), `slsa-provenance`

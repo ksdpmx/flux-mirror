@@ -179,7 +179,7 @@ func TestDiscoverCosignBundlePrefersReferrers(t *testing.T) {
 
 	repoName, err := name.NewRepository(repoAddr, name.Insecure)
 	g.Expect(err).ToNot(HaveOccurred())
-	discovered, payload, err := discoverCosignBundle(repoName, digest)
+	discovered, payload, err := discoverCosignBundle(repoName, digest, true)
 	g.Expect(err).ToNot(HaveOccurred())
 	g.Expect(discovered).ToNot(BeNil())
 	g.Expect(payload).To(BeNil())
@@ -225,7 +225,7 @@ func TestDiscoverCosignBundleSkipsAttestationReferrers(t *testing.T) {
 
 	repoName, err := name.NewRepository(repoAddr, name.Insecure)
 	g.Expect(err).ToNot(HaveOccurred())
-	discovered, payload, err := discoverCosignBundle(repoName, digest)
+	discovered, payload, err := discoverCosignBundle(repoName, digest, true)
 	g.Expect(err).ToNot(HaveOccurred())
 	g.Expect(payload).To(BeNil())
 	g.Expect(discovered.GetDsseEnvelope()).ToNot(BeNil())
@@ -241,7 +241,7 @@ func TestDiscoverCosignBundleFallsBackToLegacyTag(t *testing.T) {
 
 	repoName, err := name.NewRepository(repoAddr, name.Insecure)
 	g.Expect(err).ToNot(HaveOccurred())
-	discovered, payload, err := discoverCosignBundle(repoName, digest)
+	discovered, payload, err := discoverCosignBundle(repoName, digest, true)
 	g.Expect(err).ToNot(HaveOccurred())
 	g.Expect(discovered).ToNot(BeNil())
 	g.Expect(payload).To(Equal(wantPayload))
@@ -257,7 +257,7 @@ func TestDiscoverCosignBundleWithoutSignatureRejects(t *testing.T) {
 
 	repoName, err := name.NewRepository(repoAddr, name.Insecure)
 	g.Expect(err).ToNot(HaveOccurred())
-	_, _, err = discoverCosignBundle(repoName, digest)
+	_, _, err = discoverCosignBundle(repoName, digest, true)
 	g.Expect(err).To(HaveOccurred())
 	var rejected *oci.SignatureRejectedError
 	g.Expect(errors.As(err, &rejected)).To(BeTrue())
@@ -275,7 +275,7 @@ func TestDiscoverCosignBundleRejectsUnsupportedReferrerWithoutFallback(t *testin
 
 	repoName, err := name.NewRepository(repoAddr, name.Insecure)
 	g.Expect(err).ToNot(HaveOccurred())
-	_, _, err = discoverCosignBundle(repoName, digest)
+	_, _, err = discoverCosignBundle(repoName, digest, true)
 	g.Expect(err).To(HaveOccurred())
 	var rejected *oci.SignatureRejectedError
 	g.Expect(errors.As(err, &rejected)).To(BeTrue())

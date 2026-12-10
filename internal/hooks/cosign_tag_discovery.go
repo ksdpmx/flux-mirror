@@ -102,7 +102,7 @@ func cosignSignatureTag(digest v1.Hash) string {
 // it verifies the same way as an OCI-referrer-based bundle. It also
 // returns the raw "simple signing" payload, since that — not the image
 // digest — is what the signature was computed over.
-func findCosignTagBundle(repo name.Repository, digest v1.Hash, opts ...remote.Option) (*bundle.Bundle, []byte, error) {
+func findCosignTagBundle(repo name.Repository, digest v1.Hash, requireTlog bool, opts ...remote.Option) (*bundle.Bundle, []byte, error) {
 	tagRef := repo.Tag(cosignSignatureTag(digest))
 	desc, err := remote.Get(tagRef, opts...)
 	if err != nil {
@@ -121,14 +121,14 @@ func findCosignTagBundle(repo name.Repository, digest v1.Hash, opts ...remote.Op
 		if string(layer.MediaType) != cosignTagSignatureMediaType {
 			continue
 		}
-		return buildCosignTagBundle(repo, digest, layer, opts...)
+		return buildCosignTagBundle(repo, digest, layer, requireTlog, opts...)
 	}
 	return nil, nil, errNoCosignTagSignature
 }
 
 // buildCosignTagBundle assembles a sigstore Bundle from a single cosign
 // tag-based signature layer and its OCI annotations.
-func buildCosignTagBundle(repo name.Repository, digest v1.Hash, layer v1.Descriptor, opts ...remote.Option) (*bundle.Bundle, []byte, error) {
+func buildCosignTagBundle(repo name.Repository, digest v1.Hash, layer v1.Descriptor, requireTlog bool, opts ...remote.Option) (*bundle.Bundle, []byte, error) {
 	payload, err := fetchLayerBlob(repo, layer.Digest, opts...)
 	if err != nil {
 		return nil, nil, fmt.Errorf("fetch cosign tag signature payload: %w", err)
@@ -172,12 +172,12 @@ func buildCosignTagBundle(repo name.Repository, digest v1.Hash, layer v1.Descrip
 		}
 	}
 
-	tlogEntries, err := decodeCosignTagTlogEntries(layer.Annotations[cosignTagAnnotationBundle])
-	if err != nil {
-		return nil, nil, oci.NewSignatureRejectedError(err)
+	if requireTlog {
+		material.TlogEntries, err = decodeCosignTagTlogEntries(layer.Annotations[cosignTagAnnotationBundle])
+		if err != nil {
+			return nil, nil, oci.NewSignatureRejectedError(err)
+		}
 	}
-
-	material.TlogEntries = tlogEntries
 
 	digestSum := sha256.Sum256(payload)
 	mediaType, err := bundle.MediaTypeString(cosignTagBundleVersion)

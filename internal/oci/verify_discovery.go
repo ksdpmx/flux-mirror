@@ -295,17 +295,18 @@ func (v *Verifier) VerifyWithDiscovery(
 	if err != nil {
 		return nil, err
 	}
-	return v.verifyDiscovered(ctx, ref, cfg.MinAge, discover, func(root.TrustedMaterial) (root.TrustedMaterial, []verify.VerifierOption, []verify.PolicyOption, error) {
-		return nil, []verify.VerifierOption{
+	return v.verifyDiscovered(ctx, ref, cfg.MinAge, discover, func() (root.TrustedMaterial, []verify.VerifierOption, []verify.PolicyOption, error) {
+		trusted, err := v.getTrustedRoot()
+		return trusted, []verify.VerifierOption{
 			verify.WithSignedCertificateTimestamps(1),
 			verify.WithIntegratedTimestamps(1),
 			verify.WithTransparencyLog(1),
-		}, identityOptions, nil
+		}, identityOptions, err
 	})
 }
 
-// VerifyWithKey verifies a key-based cosign signature found by discover: it
-// must have been made by publicKeyPEM and be in a transparency log. It
+// VerifyWithKey verifies a cosign signature made by publicKeyPEM. It checks
+// the transparency log and its integrated timestamp when requireTlog is true. It
 // returns a *SignatureTooNewError with verification metadata when a valid
 // signature has not aged past minAge.
 func (v *Verifier) VerifyWithKey(
@@ -313,28 +314,35 @@ func (v *Verifier) VerifyWithKey(
 	ref string,
 	publicKeyPEM string,
 	minAge *metav1.Duration,
+	requireTlog bool,
 	discover SignatureDiscoverer,
 ) (*VerificationInfo, error) {
 	keys, err := publicKeyMaterial(publicKeyPEM)
 	if err != nil {
 		return nil, err
 	}
-	return v.verifyDiscovered(ctx, ref, minAge, discover, func(trusted root.TrustedMaterial) (root.TrustedMaterial, []verify.VerifierOption, []verify.PolicyOption, error) {
-		return root.TrustedMaterialCollection{keys, trusted}, keyVerifierOptions(), []verify.PolicyOption{verify.WithKey()}, nil
+	return v.verifyDiscovered(ctx, ref, minAge, discover, func() (root.TrustedMaterial, []verify.VerifierOption, []verify.PolicyOption, error) {
+		policy := []verify.PolicyOption{verify.WithKey()}
+		if !requireTlog {
+			return keys, []verify.VerifierOption{verify.WithNoObserverTimestamps()}, policy, nil
+		}
+		trusted, err := v.getTrustedRoot()
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		return root.TrustedMaterialCollection{keys, trusted}, keyVerifierOptions(), policy, nil
 	})
 }
 
 // verifyDiscovered is the flow shared by the keyless and key-based checks:
-// resolve ref, discover the bundle, verify it with the trusted material, the
-// verifier options and the policy options that trust returns for the Sigstore
-// trusted root, and enforce minAge. A nil material from trust means the trusted
-// root alone.
+// resolve ref, discover the bundle, verify it with the configured trust, and
+// enforce minAge.
 func (v *Verifier) verifyDiscovered(
 	ctx context.Context,
 	ref string,
 	minAge *metav1.Duration,
 	discover SignatureDiscoverer,
-	trust func(root.TrustedMaterial) (root.TrustedMaterial, []verify.VerifierOption, []verify.PolicyOption, error),
+	trust func() (root.TrustedMaterial, []verify.VerifierOption, []verify.PolicyOption, error),
 ) (*VerificationInfo, error) {
 	if discover == nil {
 		return nil, fmt.Errorf("signature discoverer is required")
@@ -358,16 +366,9 @@ func (v *Verifier) verifyDiscovered(
 		return nil, fmt.Errorf("signature discoverer returned no bundle")
 	}
 
-	trustedRoot, err := v.getTrustedRoot()
+	material, verifierOptions, policyOptions, err := trust()
 	if err != nil {
 		return nil, err
-	}
-	material, verifierOptions, policyOptions, err := trust(trustedRoot)
-	if err != nil {
-		return nil, err
-	}
-	if material == nil {
-		material = trustedRoot
 	}
 	sigVerifier, err := verify.NewVerifier(material, verifierOptions...)
 	if err != nil {

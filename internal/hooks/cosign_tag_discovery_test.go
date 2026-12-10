@@ -31,6 +31,8 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/static"
 	"github.com/google/go-containerregistry/pkg/v1/types"
 
+	apiv1 "github.com/fluxcd/flux-mirror/api/v1beta2"
+	"github.com/fluxcd/flux-mirror/internal/oci"
 	"github.com/fluxcd/flux-mirror/internal/testregistry"
 )
 
@@ -79,7 +81,12 @@ func pushCosignTagSignature(t testing.TB, repoAddr string, digest v1.Hash, mutat
 	if mutateAnnotations != nil {
 		mutateAnnotations(annotations)
 	}
+	pushCosignTagPayload(t, repoAddr, digest, payload, annotations)
+	return payload
+}
 
+func pushCosignTagPayload(t testing.TB, repoAddr string, digest v1.Hash, payload []byte, annotations map[string]string) {
+	t.Helper()
 	layer := static.NewLayer(payload, types.MediaType(cosignTagSignatureMediaType))
 	img, err := mutate.Append(empty.Image, mutate.Addendum{
 		Layer:       layer,
@@ -98,7 +105,6 @@ func pushCosignTagSignature(t testing.TB, repoAddr string, digest v1.Hash, mutat
 	if err := remote.Push(parsed, img); err != nil {
 		t.Fatalf("push %s: %s", tagRef, err)
 	}
-	return payload
 }
 
 // newHashedRekordBody builds a minimal, schema-valid Rekor "hashedrekord"
@@ -233,7 +239,7 @@ func TestFindCosignTagBundle(t *testing.T) {
 			repoName, err := name.NewRepository(repoAddr, name.Insecure)
 			g.Expect(err).ToNot(HaveOccurred())
 
-			b, gotPayload, err := findCosignTagBundle(repoName, digest)
+			b, gotPayload, err := findCosignTagBundle(repoName, digest, true)
 			if tt.wantErrIs != nil {
 				g.Expect(err).To(MatchError(tt.wantErrIs))
 				return
@@ -266,6 +272,69 @@ func TestFindCosignTagBundle(t *testing.T) {
 			g.Expect(entry.KindVersion.Version).To(Equal(hashedrekordv001.APIVERSION))
 			g.Expect(entry.LogIndex).To(Equal(int64(134365715)))
 			g.Expect(entry.InclusionPromise.SignedEntryTimestamp).To(Equal([]byte("test-set")))
+		})
+	}
+}
+
+func TestCosignStep_VerifiesPublicKeySignatureWithoutTlog(t *testing.T) {
+	testregistry.UseEmptyDockerConfig(t)
+	key, _ := newSelfSignedKeyAndCertPEM(t)
+	der, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
+	NewWithT(t).Expect(err).ToNot(HaveOccurred())
+	publicKey := string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))
+	otherDigest := v1.Hash{Algorithm: "sha256", Hex: hex.EncodeToString(make([]byte, sha256.Size))}
+	disabled := false
+	enabled := true
+	tests := []struct {
+		name     string
+		tlog     *bool
+		key      string
+		mismatch bool
+		wantDeny string
+	}{
+		{name: "omitted requires Rekor", key: publicKey, wantDeny: "transparency log verification"},
+		{name: "true requires Rekor", tlog: &enabled, key: publicKey, wantDeny: "transparency log verification"},
+		{name: "false allows a valid signature", tlog: &disabled, key: publicKey},
+		{name: "false rejects the wrong key", tlog: &disabled, key: testPublicKeyPEM, wantDeny: "signature verification failed"},
+		{name: "false rejects the wrong digest", tlog: &disabled, key: publicKey, mismatch: true, wantDeny: "does not match"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			g := NewWithT(t)
+			repoAddr := repo("cosign-signature-tlog")
+			digestStr := testregistry.PushImage(t, repoAddr+":v1")
+			digest, err := v1.NewHash(digestStr)
+			g.Expect(err).ToNot(HaveOccurred())
+			signedDigest := digest
+			if tt.mismatch {
+				signedDigest = otherDigest
+			}
+			payload := []byte(fmt.Sprintf(`{"critical":{"image":{"docker-manifest-digest":%q},"type":"cosign container image signature"}}`, signedDigest.String()))
+			sum := sha256.Sum256(payload)
+			sig, err := ecdsa.SignASN1(rand.Reader, key, sum[:])
+			g.Expect(err).ToNot(HaveOccurred())
+			pushCosignTagPayload(t, repoAddr, digest, payload, map[string]string{
+				cosignTagAnnotationSignature: base64.StdEncoding.EncodeToString(sig),
+			})
+
+			step, err := CosignBuilder(oci.NewVerifier(nil))(apiv1.HookStep{
+				Cosign: &apiv1.CosignHookConfig{
+					Signature: apiv1.CosignSignature{
+						CosignVerifier: apiv1.CosignVerifier{PublicKey: tt.key},
+						Tlog:           tt.tlog,
+					}},
+			})
+			g.Expect(err).ToNot(HaveOccurred())
+			outcome, err := runSingleUnit(step, Input{Source: repoAddr, Tag: "v1", Digest: digestStr})
+			g.Expect(err).ToNot(HaveOccurred())
+			if tt.wantDeny != "" {
+				g.Expect(outcome.Verdict).To(Equal(apiv1.StepVerdictDeny))
+				g.Expect(outcome.Reason).To(ContainSubstring(tt.wantDeny))
+				return
+			}
+			g.Expect(outcome.Verdict).To(Equal(apiv1.StepVerdictAllow))
+			g.Expect(outcome.Cosign.Key).ToNot(BeEmpty())
+			g.Expect(outcome.Cosign.IntegratedTime).To(BeEmpty())
 		})
 	}
 }
